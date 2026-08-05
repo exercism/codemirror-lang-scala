@@ -1,0 +1,144 @@
+# Package and imports
+
+package com.example.app
+
+import scala.collection.mutable.{Map, Set}
+import scala.util._
+import java.nio.file.Paths
+import cats.syntax.all.given
+import a.b.{c => d}
+
+==>
+
+CompilationUnit(
+  PackageClause(package, QualifiedName(Identifier, Identifier, Identifier)),
+  Semi,
+  Import(import, ImportPath(Identifier, ".", Identifier, ".", Identifier, ".", ImportSelectors("{", TypeName, ",", TypeName, "}"))),
+  Semi,
+  Import(import, ImportPath(Identifier, ".", Identifier, ".", Wildcard)),
+  Semi,
+  Import(import, ImportPath(Identifier, ".", Identifier, ".", Identifier, ".", TypeName)),
+  Semi,
+  Import(import, ImportPath(Identifier, ".", Identifier, ".", Identifier, ".", given)),
+  Semi,
+  Import(import, ImportPath(Identifier, ".", Identifier, ".", ImportSelectors("{", Identifier, Arrow, Identifier, "}")))
+)
+
+# Class with parameters and a body
+
+class Point(val x: Double, val y: Double) {
+  def dist: Double = math.sqrt(x * x + y * y)
+}
+
+==>
+
+CompilationUnit(
+  ClassDefinition(
+    class, Definition,
+    ClassParameters("(", val, Definition, TypeAscription(":", TypeName), ",", val, Definition, TypeAscription(":", TypeName), ")"),
+    TemplateBody("{",
+      DefDefinition(def, DefName, TypeAscription(":", TypeName), Eq,
+        Identifier, ".", Identifier, ArgumentList("(", Identifier, Operator, Identifier, Operator, Identifier, Operator, Identifier, ")")),
+      "}")
+  )
+)
+
+# Case class, object, trait
+
+case class Wrap(value: Int)
+case object Empty
+sealed trait Shape
+
+==>
+
+CompilationUnit(
+  ClassDefinition(CaseModifier, class, Definition, ClassParameters("(", Definition, TypeAscription(":", TypeName), ")")),
+  Semi,
+  ObjectDefinition(CaseModifier, object, Definition),
+  Semi,
+  TraitDefinition(Modifier(sealed), trait, Definition)
+)
+
+# Extends and with
+
+class Impl extends cats.kernel.Eq[Int] with Serializable
+
+==>
+
+CompilationUnit(
+  ClassDefinition(class, Definition,
+    Extends(extends), Identifier, ".", Identifier, ".", TypeName, TypeArguments("[", TypeName, "]"),
+    with, TypeName)
+)
+
+# Type parameters, variance and bounds
+
+trait Box[+A <: AnyRef, -B] { def get: A }
+type Alias = Map[String, Int]
+
+==>
+
+CompilationUnit(
+  TraitDefinition(trait, Definition,
+    TypeParameters("[", Variance(Operator), Definition, SubType, TypeName, ",", Variance(Operator), Definition, "]"),
+    TemplateBody("{", DefDefinition(def, DefName, TypeAscription(":", TypeName)), "}")),
+  Semi,
+  TypeDefinition(type, Definition, Eq, TypeName, TypeArguments("[", TypeName, ",", TypeName, "]"))
+)
+
+# By-name and repeated parameters
+
+def delay(body: => Unit): Unit = body
+def all(xs: Int*): Int = 0
+
+==>
+
+CompilationUnit(
+  DefDefinition(def, DefName,
+    ClassParameters("(", Definition, TypeAscription(":", ByNameType(Arrow, TypeName)), ")"),
+    TypeAscription(":", TypeName), Eq, Identifier),
+  Semi,
+  DefDefinition(def, DefName,
+    ClassParameters("(", Definition, TypeAscription(":", TypeName, Star), ")"),
+    TypeAscription(":", TypeName), Eq, Literal(IntegerLiteral))
+)
+
+# Implicits and annotations
+
+@deprecated("use bar", "2.0")
+implicit val ordering: Ordering[Int] = Ordering.Int
+
+==>
+
+CompilationUnit(
+  ValDefinition(
+    Annotation(At, TypeName, ArgumentList("(", String(StringStart, StringContent, StringEnd), ",", String(StringStart, StringContent, StringEnd), ")")),
+    Modifier(implicit), val, Definition,
+    TypeAscription(":", TypeName, TypeArguments("[", TypeName, "]")),
+    Eq, TypeName, ".", TypeName)
+)
+
+# A method named with symbols
+
+def <+>(other: Int): Int = other
+
+==>
+
+CompilationUnit(
+  DefDefinition(def, DefName,
+    ClassParameters("(", Definition, TypeAscription(":", TypeName), ")"),
+    TypeAscription(":", TypeName), Eq, Identifier)
+)
+
+# Access modifiers
+
+private[app] class Hidden
+protected def guarded: Int = 1
+
+==>
+
+CompilationUnit(
+  ClassDefinition(Modifier(AccessModifier(private, AccessQualifier("[", Identifier, "]"))), class, Definition),
+  Semi,
+  DefDefinition(Modifier(AccessModifier(protected)), def, DefName, TypeAscription(":", TypeName), Eq, Literal(IntegerLiteral))
+)

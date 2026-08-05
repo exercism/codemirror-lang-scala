@@ -1,0 +1,713 @@
+import {ContextTracker, ExternalTokenizer, InputStream, Stack} from "@lezer/lr"
+import {
+  spaces,
+  newline,
+  LineComment,
+  BlockComment,
+  DocComment,
+  indent,
+  dedent,
+  insertSemi,
+  noSemi,
+  Operator,
+  identifier,
+  capitalIdentifier,
+  BacktickName,
+  InterpolatorName,
+  CaseKeyword,
+  CaseModifier,
+  CharLiteral,
+  SymbolLiteral,
+  Quote,
+  Splice,
+  StringStart,
+  StringContent,
+  StringEnd,
+  RawStart,
+  RawContent,
+  RawEnd,
+  IStringStart,
+  IStringContent,
+  IStringEnd,
+  IRawStart,
+  IRawContent,
+  IRawEnd,
+  Escape,
+  InterpolationVar,
+  InterpolationOpen
+} from "./parser.terms.js"
+
+const enum Ch {
+  EOF = -1,
+  Tab = 9,
+  Newline = 10,
+  VTab = 11,
+  FormFeed = 12,
+  Return = 13,
+  Space = 32,
+  Bang = 33,
+  Quote = 34,
+  Hash = 35,
+  Dollar = 36,
+  Percent = 37,
+  Amp = 38,
+  Apostrophe = 39,
+  ParenL = 40,
+  ParenR = 41,
+  Star = 42,
+  Plus = 43,
+  Comma = 44,
+  Dash = 45,
+  Dot = 46,
+  Slash = 47,
+  Digit0 = 48,
+  Digit9 = 57,
+  Colon = 58,
+  Semicolon = 59,
+  Lt = 60,
+  Eq = 61,
+  Gt = 62,
+  Quest = 63,
+  At = 64,
+  UpperA = 65,
+  UpperZ = 90,
+  BracketL = 91,
+  Backslash = 92,
+  BracketR = 93,
+  Caret = 94,
+  Underscore = 95,
+  Backtick = 96,
+  LowerA = 97,
+  LowerU = 117,
+  LowerZ = 122,
+  BraceL = 123,
+  Bar = 124,
+  BraceR = 125,
+  Tilde = 126,
+  NonAscii = 161
+}
+
+// How far back a line is read to find the column it starts in. Lezer keeps a
+// limited window behind the cursor, and a line indented further than this is
+// not one anybody wrote on purpose.
+const maxIndentation = 200
+
+// `$` is a letter to Scala. The compiler reserves it for the names it makes up
+// itself, and those names are written down in the standard library:
+// `Function$1`, `Tuple$XXL`, `$anonfun`. It is deliberately not a character a
+// name may *begin* with here, so the `${` of a splice is still read as a
+// splice.
+function isIdentifierChar(ch: number) {
+  return (
+    (ch >= Ch.LowerA && ch <= Ch.LowerZ) ||
+    (ch >= Ch.UpperA && ch <= Ch.UpperZ) ||
+    (ch >= Ch.Digit0 && ch <= Ch.Digit9) ||
+    ch == Ch.Underscore ||
+    ch == Ch.Dollar ||
+    ch >= Ch.NonAscii
+  )
+}
+
+function isIdentifierStart(ch: number) {
+  return (
+    (ch >= Ch.LowerA && ch <= Ch.LowerZ) ||
+    (ch >= Ch.UpperA && ch <= Ch.UpperZ) ||
+    ch == Ch.Underscore ||
+    ch >= Ch.NonAscii
+  )
+}
+
+function isDigit(ch: number) {
+  return ch >= Ch.Digit0 && ch <= Ch.Digit9
+}
+
+function isSpace(ch: number) {
+  return (
+    ch == Ch.Space || ch == Ch.Tab || ch == Ch.Newline || ch == Ch.Return ||
+    ch == Ch.VTab || ch == Ch.FormFeed || ch == 160
+  )
+}
+
+/// The characters Scala builds an operator out of. A name made only of these is
+/// a method like any other, which is why `<+>` and `:::` need no place in the
+/// grammar.
+function isOperatorChar(ch: number) {
+  switch (ch) {
+    case Ch.Bang:
+    case Ch.Hash:
+    case Ch.Percent:
+    case Ch.Amp:
+    case Ch.Star:
+    case Ch.Plus:
+    case Ch.Dash:
+    case Ch.Slash:
+    case Ch.Colon:
+    case Ch.Lt:
+    case Ch.Eq:
+    case Ch.Gt:
+    case Ch.Quest:
+    case Ch.At:
+    case Ch.Backslash:
+    case Ch.Caret:
+    case Ch.Bar:
+    case Ch.Tilde:
+      return true
+    default:
+      // The mathematical and symbol blocks, which Scala allows and which is how
+      // `⇒`, `←` and a library's own `∘` are written.
+      return ch >= 0x2190 && ch <= 0x22ff
+  }
+}
+
+function startsComment(input: InputStream, at = 0) {
+  return input.peek(at) == Ch.Slash &&
+    (input.peek(at + 1) == Ch.Slash || input.peek(at + 1) == Ch.Star)
+}
+
+function wordAt(input: InputStream, at: number, word: string) {
+  for (let i = 0; i < word.length; i++) {
+    if (input.peek(at + i) != word.charCodeAt(i)) return false
+  }
+  return !isIdentifierChar(input.peek(at + word.length))
+}
+
+// ── Regions ───────────────────────────────────────────────────────────────────
+
+/// One open indentation region: the column its statements line up on. Braces
+/// are not tracked, because a written block needs nothing counted; only a
+/// region opened by indentation has a column to compare against.
+class Region {
+  readonly hash: number
+
+  constructor(
+    readonly parent: Region | null,
+    readonly column: number
+  ) {
+    this.hash = (parent ? parent.hash * 31 : 0) + column + 1
+  }
+}
+
+// Nothing is open, and a region may open at any column including the first.
+const topLevel = new Region(null, -1)
+
+/// What the tokenizer has to remember: which regions are open, and whether a
+/// line break stands between the cursor and the token before it.
+///
+/// The line break cannot be read off the text, although it looks as though it
+/// could. `insertSemi` has no width, so the text behind the cursor is the same
+/// after one has been shifted as it was before, and a tokenizer reading the
+/// text would emit a second, and a third, until the parse ran out of memory.
+/// Held here instead, shifting the token clears it, and the question is asked
+/// once per line break as intended.
+class Context {
+  readonly hash: number
+
+  constructor(
+    readonly region: Region,
+    readonly newline: boolean
+  ) {
+    this.hash = region.hash * 2 + (newline ? 1 : 0)
+  }
+}
+
+const startContext = new Context(topLevel, false)
+
+/// The stack of open regions. `indent` pushes one at the column of the token
+/// that opened it; `dedent` pops it. Whitespace and comments carry the line
+/// break forward; every other token ends it.
+export const trackRegions = new ContextTracker<Context>({
+  start: startContext,
+  shift(context, term, stack, input) {
+    if (term == indent) return new Context(new Region(context.region, columnAt(input)), false)
+    if (term == dedent) return new Context(context.region.parent ?? context.region, false)
+    if (term == LineComment || term == BlockComment || term == DocComment || term == spaces) {
+      return context
+    }
+    if (term == newline) return context.newline ? context : new Context(context.region, true)
+    return context.newline ? new Context(context.region, false) : context
+  },
+  hash: context => context.hash
+})
+
+/// The column a position stands in, and whether anything but whitespace stands
+/// in front of it on its line. A tab advances to the next multiple of eight.
+function lineInfo(input: InputStream) {
+  const before: number[] = []
+  for (let offset = -1; offset > -maxIndentation; offset--) {
+    const ch = input.peek(offset)
+    if (ch == Ch.EOF || ch == Ch.Newline || ch == Ch.Return) break
+    before.push(ch)
+  }
+  let column = 0,
+    firstOnLine = true
+  for (let pos = before.length - 1; pos >= 0; pos--) {
+    const ch = before[pos]
+    if (ch == Ch.Tab) column += 8 - (column % 8)
+    else column++
+    if (!isSpace(ch)) firstOnLine = false
+  }
+  return {column, firstOnLine}
+}
+
+function columnAt(input: InputStream) {
+  return lineInfo(input).column
+}
+
+// The tokens Scala will not let a statement begin with. A line break in front
+// of one of these carries the line above it on instead of ending it, which is
+// the whole of the rule that decides where a statement stops.
+//
+// The list is the language reference read one production at a time, and the
+// operators are the part of it Scala 3 changed: a line opening with `+` is a
+// new statement in Scala 2 and the continuation of the one above it in Scala 3.
+// Scala 2 wins here, because it is what the pool of real code is written in,
+// and because the reading that starts a statement is the one a reader expects
+// when the line is indented no further than its neighbours.
+const continuingWords = [
+  "catch", "derives", "do", "else", "extends", "finally", "forSome", "match",
+  "then", "with", "yield"
+]
+
+/// Whether what stands at the cursor carries the line above it on.
+function continuesLine(input: InputStream) {
+  const next = input.next
+  switch (next) {
+    case Ch.Dot:
+    case Ch.Comma:
+    case Ch.ParenR:
+    case Ch.BracketR:
+    case Ch.BraceR:
+    case Ch.Semicolon:
+    case Ch.Colon:
+    case Ch.Eq:
+    case Ch.Hash:
+      return true
+    // An operator that cannot also be written in front of its operand. `<`,
+    // `>`, `*`, `&` and their kind have no prefix form in Scala, so a line
+    // opening with one continues the line above; `+`, `-`, `~` and `!` do, and
+    // are left to start a statement of their own.
+    case Ch.Lt:
+    case Ch.Gt:
+    case Ch.Star:
+    case Ch.Amp:
+    case Ch.Bar:
+    case Ch.Percent:
+    case Ch.Caret:
+    case Ch.Quest:
+      return true
+    case Ch.Slash:
+      return !startsComment(input)
+  }
+
+  if (!isIdentifierStart(next)) return false
+  for (const word of continuingWords) if (wordAt(input, 0, word)) return true
+  return false
+}
+
+/// The braces Scala 3 does not write. A region opens where a line stands
+/// further right than the one that opened it, an item starts wherever a line
+/// begins at exactly that column, and the region ends at the first line to the
+/// left of it or at the end of the file.
+///
+/// Where the braces were written they are read by the grammar as themselves,
+/// and none of this fires: `indent` is shiftable only in the handful of places
+/// the grammar puts it, and a written block does not reach one.
+export const layout = new ExternalTokenizer(
+  (input: InputStream, stack: Stack) => {
+    const context: Context = stack.context
+    const region = context.region
+
+    if (input.next == Ch.EOF) {
+      if (region.parent && stack.canShift(dedent)) input.acceptToken(dedent)
+      return
+    }
+
+    // Whitespace and comments are skipped by the grammar. The decision belongs
+    // in front of the token they precede, not in front of them.
+    if (isSpace(input.next) || startsComment(input)) return
+
+    const {column, firstOnLine} = lineInfo(input)
+
+    // A region never opens in front of a token that cannot begin a statement.
+    // A class header broken over lines is the case that matters:
+    //
+    //     trait Foo
+    //         extends Bar
+    //         with Baz {
+    //
+    // `extends` stands further right than the line above it and a body could
+    // begin there, so without this the header's own continuation is read as
+    // the body it is still on its way to opening.
+    if (
+      firstOnLine &&
+      column > region.column &&
+      stack.canShift(indent) &&
+      !continuesLine(input)
+    ) {
+      return input.acceptToken(indent)
+    }
+
+    if (region.parent) {
+      if (column < region.column && firstOnLine && stack.canShift(dedent)) {
+        return input.acceptToken(dedent)
+      }
+      // A written closer standing where the region cannot hold it ends the
+      // region first. Without this a `)` or a `}` below an indented body would
+      // be read as one of its statements.
+      if (
+        (input.next == Ch.ParenR || input.next == Ch.BracketR || input.next == Ch.BraceR) &&
+        stack.canShift(dedent)
+      ) {
+        return input.acceptToken(dedent)
+      }
+    }
+
+    if (!context.newline) return
+    if (!stack.canShift(insertSemi)) return
+    if (continuesLine(input)) return
+    input.acceptToken(insertSemi)
+  },
+  {contextual: true}
+)
+
+// The same answer read the other way: a token of no width that exists only
+// where a line break does not. `return` is the reason it is needed.
+export const noSemicolon = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (isSpace(input.next) || startsComment(input)) return
+  if (input.next == Ch.BraceR || input.next == Ch.Semicolon || input.next == Ch.EOF) return
+  if (!(stack.context as Context).newline) input.acceptToken(noSemi)
+}, {contextual: true})
+
+// ── Comments ──────────────────────────────────────────────────────────────────
+
+// `/* /* */ */` is one comment in Scala, which is a thing a regular token
+// cannot say: it has to count. A second star opens documentation, which the
+// compiler reads and a theme shows differently from the note somebody left
+// about a workaround, and `/**/` is an empty comment rather than the start of
+// an unterminated doc one.
+export const comments = new ExternalTokenizer((input: InputStream) => {
+  if (input.next != Ch.Slash) return
+
+  if (input.peek(1) == Ch.Slash) {
+    input.advance(2)
+    while (input.next != Ch.Newline && input.next != Ch.Return && input.next != Ch.EOF) {
+      input.advance()
+    }
+    return input.acceptToken(LineComment)
+  }
+
+  if (input.peek(1) != Ch.Star) return
+  input.advance(2)
+  const doc = input.next == Ch.Star && input.peek(1) != Ch.Slash
+  for (let depth = 1; depth > 0; ) {
+    const ch = input.next
+    if (ch == Ch.EOF) break
+    if (ch == Ch.Slash && input.peek(1) == Ch.Star) {
+      input.advance(2)
+      depth++
+    } else if (ch == Ch.Star && input.peek(1) == Ch.Slash) {
+      input.advance(2)
+      depth--
+    } else {
+      input.advance()
+    }
+  }
+  input.acceptToken(doc ? DocComment : BlockComment)
+})
+
+// ── Operators ─────────────────────────────────────────────────────────────────
+
+// Everything Scala reserves out of the characters an operator is made of. A run
+// matching one of these exactly is punctuation and is left to the grammar,
+// which has a rule expecting it; anything else is somebody's method.
+//
+// The check is on the whole run rather than its first characters, which is what
+// tells `=` from `==` and `<` from `<:`. Scala reads an operator to its end for
+// the same reason, and it is why `a <= b` is one comparison rather than a
+// subtype bound followed by an assignment.
+const reservedOperators = new Set([
+  "=", "=>", "<-", "<:", ">:", "<%", "#", "@", ":", "|", "*", "?=>", "⇒", "←"
+])
+
+export const operators = new ExternalTokenizer((input: InputStream) => {
+  if (!isOperatorChar(input.next)) return
+
+  let length = 0,
+    text = ""
+  for (;;) {
+    const ch = input.peek(length)
+    if (!isOperatorChar(ch)) break
+    // A comment opens on characters an operator is made of, and wins. `a /* b`
+    // is a comment, and `x /+ y` is an operator, so the run stops at the slash
+    // only when a comment follows it.
+    if (ch == Ch.Slash && startsComment(input, length)) break
+    text += String.fromCharCode(ch)
+    length++
+  }
+
+  if (!length || reservedOperators.has(text)) return
+  input.advance(length)
+  input.acceptToken(Operator)
+})
+
+// ── Names ─────────────────────────────────────────────────────────────────────
+
+// Scala spells a type `Foo` and everything else `foo`, and a word is sorted by
+// the case of its first letter. The distinction is the whole of what lets a
+// constructor pattern be told from the name it binds: `case Some(x)` matches,
+// and `case some(x)` would be an extractor nobody wrote.
+//
+// A word standing immediately in front of a quote is not a name at all but the
+// interpolator of the string behind it, which is how `s"$x"` is written.
+export const names = new ExternalTokenizer((input: InputStream) => {
+  if (input.next == Ch.Backtick) {
+    let length = 1
+    while (
+      input.peek(length) != Ch.Backtick &&
+      input.peek(length) != Ch.Newline &&
+      input.peek(length) != Ch.EOF
+    ) {
+      length++
+    }
+    if (input.peek(length) != Ch.Backtick || length == 1) return
+    input.advance(length + 1)
+    return input.acceptToken(BacktickName)
+  }
+
+  if (!isIdentifierStart(input.next)) return
+  const upper = input.next >= Ch.UpperA && input.next <= Ch.UpperZ
+
+  let length = 0
+  while (isIdentifierChar(input.peek(length))) length++
+
+  // A lone underscore is the wildcard, which the grammar has a token of its
+  // own for. `_1` and `_root_` are names like any other.
+  if (length == 1 && input.next == Ch.Underscore) return
+
+  // Scala lets a name end in symbols after an underscore: `value_=` is the
+  // setter for `value`. Read to the end of that too, or the grammar sees an
+  // assignment where a definition was written.
+  if (input.peek(length - 1) == Ch.Underscore && isOperatorChar(input.peek(length))) {
+    while (isOperatorChar(input.peek(length))) length++
+  }
+
+  if (input.peek(length) == Ch.Quote) {
+    input.advance(length)
+    return input.acceptToken(InterpolatorName)
+  }
+
+  // `case` is two words. In front of `class` or `object` it modifies the
+  // definition behind it; everywhere else it opens a clause. Told apart here,
+  // the grammar can say that a clause's body holds no clause of its own, which
+  // is what stops one `case` from swallowing the next.
+  if (length == 4 && wordAt(input, 0, "case")) {
+    let at = 4
+    while (input.peek(at) == Ch.Space || input.peek(at) == Ch.Tab) at++
+    const modifies = wordAt(input, at, "class") || wordAt(input, at, "object")
+    input.advance(4)
+    return input.acceptToken(modifies ? CaseModifier : CaseKeyword)
+  }
+
+  input.advance(length)
+  input.acceptToken(upper ? capitalIdentifier : identifier)
+})
+
+// ── Quotes ────────────────────────────────────────────────────────────────────
+
+// One apostrophe, four meanings. `'a'` is a character, `'name` is the symbol
+// Scala 2 wrote and Scala 3 dropped, and `'{` and `'[` open the held code of a
+// macro. They are told apart by reading forward, which is cheap here because
+// the answer is never more than a few characters away.
+export const quotes = new ExternalTokenizer((input: InputStream) => {
+  if (input.next == Ch.Dollar && input.peek(1) == Ch.BraceL) {
+    input.advance()
+    return input.acceptToken(Splice)
+  }
+
+  if (input.next != Ch.Apostrophe) return
+
+  if (input.peek(1) == Ch.BraceL || input.peek(1) == Ch.BracketL) {
+    input.advance()
+    return input.acceptToken(Quote)
+  }
+
+  if (input.peek(1) == Ch.Backslash) {
+    let length = 2
+    if (input.peek(2) == Ch.LowerU) {
+      length = 3
+      while (isHex(input.peek(length))) length++
+    } else {
+      length = 3
+      // An octal escape, which Scala deprecated and old code still holds.
+      while (input.peek(length) >= Ch.Digit0 && input.peek(length) <= 55) length++
+    }
+    if (input.peek(length) != Ch.Apostrophe) return
+    input.advance(length + 1)
+    return input.acceptToken(CharLiteral)
+  }
+
+  if (input.peek(2) == Ch.Apostrophe && input.peek(1) != Ch.EOF && input.peek(1) != Ch.Newline) {
+    input.advance(3)
+    return input.acceptToken(CharLiteral)
+  }
+
+  if (isIdentifierStart(input.peek(1))) {
+    let length = 1
+    while (isIdentifierChar(input.peek(length))) length++
+    input.advance(length)
+    return input.acceptToken(SymbolLiteral)
+  }
+})
+
+function isHex(ch: number) {
+  return (ch >= 48 && ch <= 57) || (ch >= 97 && ch <= 102) || (ch >= 65 && ch <= 70)
+}
+
+// ── Strings ───────────────────────────────────────────────────────────────────
+
+// Scala writes a string four ways, and the difference that matters is whether
+// anything inside it is code.
+//
+// | Written | Ends on | Escapes | Holes |
+// | --- | --- | --- | --- |
+// | `"a"` | a quote, or the line | `\n`, `\uXXXX` | none |
+// | `"""a"""` | three quotes, over any number of lines | none | none |
+// | `s"a"` | a quote, or the line | `\n`, `\uXXXX` | `$name` and `${expr}` |
+// | `s"""a"""` | three quotes, over any number of lines | none | `$name` and `${expr}` |
+//
+// A plain string holds no code, and this is the half of it worth getting right:
+// a regular expression full of `$` is written in one, and reading those as
+// holes would colour the rest of the pattern as Scala.
+//
+// Which of the four is being read is asked of the parser rather than remembered
+// here. The content tokens are shiftable only inside their own kind of string,
+// so `canShift` says where the tokenizer stands, and that is also what makes
+// `s"a ${b("c")} d"` work: inside the hole no content token can be shifted, so
+// the quote opens a string of its own.
+//
+// Declared as a fallback tokenizer, which is what lets it run at all. Lezer
+// stops at the first tokenizer that reads something the parser can use, and
+// inside a string, where a run of letters looks like a name to anything that
+// does not know better, the name tokenizer always reads something.
+export const strings = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (stack.canShift(StringContent)) return readQuoted(input, StringContent, StringEnd, false)
+  if (stack.canShift(IStringContent)) return readQuoted(input, IStringContent, IStringEnd, true)
+  if (stack.canShift(RawContent)) return readRaw(input, RawContent, RawEnd, false)
+  if (stack.canShift(IRawContent)) return readRaw(input, IRawContent, IRawEnd, true)
+
+  if (input.next != Ch.Quote) return
+
+  const triple = input.peek(1) == Ch.Quote && input.peek(2) == Ch.Quote
+  // An interpolator was shifted immediately before this, and it is the only
+  // thing that puts the parser in a state expecting the interpolated opener.
+  const interpolated = stack.canShift(triple ? IRawStart : IStringStart)
+
+  if (triple) {
+    input.advance(3)
+    return input.acceptToken(interpolated ? IRawStart : RawStart)
+  }
+  input.advance()
+  input.acceptToken(interpolated ? IStringStart : StringStart)
+}, {fallback: true})
+
+/// A hole, where one has been opened at the cursor. `${` holds an expression,
+/// and `$name` is the short way to write the commonest expression there is.
+function readHole(input: InputStream) {
+  if (input.next != Ch.Dollar) return false
+  if (input.peek(1) == Ch.BraceL) {
+    input.advance(2)
+    input.acceptToken(InterpolationOpen)
+    return true
+  }
+  if (isIdentifierStart(input.peek(1))) {
+    let length = 1
+    while (isIdentifierChar(input.peek(length))) length++
+    input.advance(length)
+    input.acceptToken(InterpolationVar)
+    return true
+  }
+  return false
+}
+
+function startsHole(input: InputStream) {
+  const after = input.peek(1)
+  return after == Ch.BraceL || isIdentifierStart(after)
+}
+
+/// One step through a quoted string: the closing quote, an escape, a hole, or
+/// the run of ordinary characters up to whichever of those comes first.
+function readQuoted(input: InputStream, content: number, end: number, holes: boolean) {
+  if (input.next == Ch.Quote) {
+    input.advance()
+    return input.acceptToken(end)
+  }
+  if (input.next == Ch.Backslash) return readEscape(input)
+  if (holes && readHole(input)) return
+  // A quoted string cannot hold a line break. Ending it at one keeps an
+  // unterminated string from colouring the rest of the file.
+  if (input.next == Ch.Newline || input.next == Ch.Return || input.next == Ch.EOF) {
+    return input.acceptToken(end)
+  }
+
+  let read = 0
+  for (;;) {
+    const ch = input.next
+    if (ch == Ch.EOF || ch == Ch.Quote || ch == Ch.Backslash ||
+        ch == Ch.Newline || ch == Ch.Return) break
+    if (holes && ch == Ch.Dollar && startsHole(input)) break
+    input.advance()
+    read++
+  }
+  if (read) input.acceptToken(content)
+}
+
+/// One step through a triple-quoted string. It ends on three quotes, and where
+/// more than three stand together the last three are the ones that close it, so
+/// a run is counted rather than matched.
+function readRaw(input: InputStream, content: number, end: number, holes: boolean) {
+  const run = quoteRun(input)
+  if (run >= 3) {
+    if (run > 3) {
+      input.advance(run - 3)
+      return input.acceptToken(content)
+    }
+    input.advance(3)
+    return input.acceptToken(end)
+  }
+  if (holes && readHole(input)) return
+  if (input.next == Ch.EOF) return input.acceptToken(end)
+
+  let read = 0
+  for (;;) {
+    if (input.next == Ch.EOF) break
+    if (input.next == Ch.Quote) {
+      const ahead = quoteRun(input)
+      if (ahead >= 3) break
+      input.advance(ahead)
+      read += ahead
+      continue
+    }
+    if (holes && input.next == Ch.Dollar && startsHole(input)) break
+    input.advance()
+    read++
+  }
+  if (read) input.acceptToken(content)
+}
+
+function quoteRun(input: InputStream) {
+  let run = 0
+  while (input.peek(run) == Ch.Quote) run++
+  return run
+}
+
+/// `\n`, `\$`, and the `\uXXXX` that runs on for four more characters.
+function readEscape(input: InputStream) {
+  input.advance()
+  const kind = input.next
+  if (kind == Ch.EOF || kind == Ch.Newline) return
+  input.advance()
+  if (kind == Ch.LowerU) {
+    for (let read = 0; read < 4 && isHex(input.next); read++) input.advance()
+  }
+  input.acceptToken(Escape)
+}

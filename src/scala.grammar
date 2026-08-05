@@ -1,0 +1,699 @@
+// Scala, both dialects.
+//
+// One grammar reads Scala 2 and Scala 3, because one editor has to. The body of
+// real Scala this was measured against is Scala 2 almost to the file, and the
+// compiler people type into is 3.2, so a grammar that picked a side would be
+// wrong half the time. Where the two disagree the rule here is to accept both
+// and let the tree say which was written.
+//
+// Scala 3 lets the braces go, and that is the whole difficulty. A block is
+// written `{ ... }`, or written by standing further right than the line that
+// opened it, and the second form is decided by counting columns, which no
+// context-free rule can do. `src/tokens.ts` counts them and hands over `indent`
+// and `dedent`: tokens of no width, standing exactly where the braces would
+// have been.
+//
+// `indent` is deliberately not reachable from `expression`. An indentation
+// region opens in Scala only after one of a short list of tokens, and writing
+// the rules that way means the parser itself answers the question the tokenizer
+// would otherwise have to: `stack.canShift(indent)` is true after `=`, `=>`,
+// `then` and their kind, and false in the middle of an argument list, so
+//
+//     foo(
+//       a,
+//       b
+//     )
+//
+// never opens a region, and no column has to be special-cased to keep it from
+// doing so.
+//
+// Operator precedence is deliberately flat. Scala decides it by the first
+// character of the operator, and an editor colours `a + b * c` the same either
+// way, so infix expressions are one left-associative rule and the tree is
+// shallower than the language's own. Nothing a reader sees depends on it.
+
+@precedence {
+  prefix,
+  deref @left,
+  typeArgs @left,
+  call @left,
+  infix @left,
+  ascribe @left,
+  matchExpr @left,
+  arrow @right,
+  assign @right,
+  elseClause @right,
+  caseTail @right,
+  comma @left
+}
+
+@top CompilationUnit { statements }
+
+// A permissive sequence, which is what keeps error recovery from swallowing a
+// whole file over one bad line: any statement may stand next to any separator,
+// so a missing one costs an error node rather than the rest of the block.
+statements { (Semi | statement)* }
+
+Semi { ";" | insertSemi }
+
+statement {
+  PackageClause |
+  PackageObject |
+  Import |
+  Export |
+  definition |
+  End |
+  expression
+}
+
+// ── Packages and imports ──────────────────────────────────────────────────────
+
+PackageClause { kw<"package"> QualifiedName (!call TemplateBody)? }
+
+PackageObject { kw<"package"> kw<"object"> Definition templateRest }
+
+Import { kw<"import"> importExpr (!comma "," importExpr)* }
+
+Export { ckw<"export"> importExpr (!comma "," importExpr)* }
+
+importExpr { ImportPath }
+
+ImportPath { anyName (!deref "." importSegment)* }
+
+importSegment { anyName | Wildcard | Star | kw<"given"> | ImportSelectors }
+
+ImportSelectors {
+  "{" (importSelector (!comma "," importSelector)*)? "}"
+}
+
+importSelector {
+  kw<"given"> type? |
+  Wildcard |
+  Star |
+  anyName (Arrow (anyName | Wildcard))?
+}
+
+QualifiedName { anyName (!deref "." anyName)* }
+
+anyName { Identifier | TypeName | BacktickName ~name }
+
+// ── Definitions ───────────────────────────────────────────────────────────────
+
+definition {
+  ClassDefinition |
+  ObjectDefinition |
+  TraitDefinition |
+  EnumDefinition |
+  ValDefinition |
+  VarDefinition |
+  DefDefinition |
+  TypeDefinition |
+  GivenDefinition |
+  ExtensionDefinition
+}
+
+modifiers { (Annotation | Modifier)* ~mods }
+
+Modifier {
+  kw<"abstract"> | kw<"final"> | kw<"sealed"> | kw<"implicit"> | kw<"lazy"> |
+  kw<"override"> | ckw<"inline"> | ckw<"opaque"> | ckw<"open"> |
+  ckw<"transparent"> | ckw<"infix"> |
+  AccessModifier
+}
+
+AccessModifier {
+  (kw<"private"> | kw<"protected">) AccessQualifier?
+}
+
+AccessQualifier { "[" (kw<"this"> | name) "]" }
+
+Annotation { At annotationType (!call ArgumentList)* }
+
+annotationType { simpleTypeExpr }
+
+ClassDefinition {
+  modifiers CaseModifier? kw<"class"> Definition TypeParameters? ~classTail AccessModifier? (!call ClassParameters)* templateRest
+}
+
+ObjectDefinition {
+  modifiers CaseModifier? kw<"object"> Definition templateRest
+}
+
+TraitDefinition {
+  modifiers kw<"trait"> Definition TypeParameters? (!call ClassParameters)* templateRest
+}
+
+EnumDefinition {
+  modifiers ckw<"enum"> Definition TypeParameters? (!call ClassParameters)* enumRest
+}
+
+// `case` names one of an enum's cases, and may name several at once. It is told
+// from a pattern's `case` by standing where a definition stands rather than
+// inside a block of clauses.
+EnumCase {
+  modifiers CaseKeyword Definition (!comma "," Definition)*
+    TypeParameters? (!call ClassParameters)* (Extends constructors)?
+}
+
+templateRest {
+  ~classTail (Extends constructors)? Derives? (!call TemplateBody)?
+}
+
+enumRest {
+  ~classTail (Extends constructors)? Derives? (!call EnumBody)?
+}
+
+EnumBody {
+  "{" enumStatements "}" |
+  ":" indent enumStatements dedent |
+  indent enumStatements dedent
+}
+
+enumStatements { (Semi | statement | EnumCase)* }
+
+Derives { ckw<"derives"> QualifiedName (!comma "," QualifiedName)* }
+
+Extends { kw<"extends"> | kw<"with"> }
+
+constructors { constructor (kw<"with"> constructor)* }
+
+constructor { annotationType (!call ArgumentList)* }
+
+ValDefinition { modifiers kw<"val"> patternDefinition }
+
+VarDefinition { modifiers kw<"var"> patternDefinition }
+
+// A `val` names one thing, or destructures many, and in a trait may have no
+// body at all. One rule for all three, because the difference is not visible
+// until the line has been read to its end.
+patternDefinition {
+  binding (!comma "," binding)* TypeAscription? (Eq body)?
+}
+
+binding { Definition ~bind | pattern }
+
+DefDefinition {
+  modifiers kw<"def"> (DefName | ThisDefinition)
+    TypeParameters? (!call ClassParameters)* TypeAscription? (Eq body)?
+}
+
+// A method may be named with symbols, which is how `+` and `::` are written
+// down. Nothing else in the language takes a name of that shape.
+DefName { identifier | capitalIdentifier | BacktickName | Operator | Star }
+
+ThisDefinition { kw<"this"> }
+
+TypeDefinition {
+  modifiers kw<"type"> Definition TypeParameters? typeBounds? (Eq type)?
+}
+
+GivenDefinition {
+  modifiers kw<"given"> givenSignature? givenRest
+}
+
+givenSignature { Definition TypeParameters? (!call ClassParameters)* }
+
+givenRest {
+  TypeAscription (Eq body)? |
+  type (kw<"with"> TemplateBody | Eq body)? |
+  Eq body
+}
+
+ExtensionDefinition {
+  modifiers ckw<"extension"> TypeParameters? (!call ClassParameters)+ extensionBody
+}
+
+// One method written on the same line, or a body holding several.
+extensionBody { TemplateBody | DefDefinition }
+
+// `end` closes a block somebody chose not to brace. The word is an ordinary
+// name everywhere else in the language, so it is extended into rather than
+// reserved, and counts only in front of the thing it closes.
+End {
+  ckw<"end">
+  (EndName | kw<"if"> | kw<"while"> | kw<"for"> | kw<"match"> | kw<"try"> |
+   kw<"new"> | kw<"this"> | kw<"val"> | kw<"given"> | ckw<"extension">)
+}
+
+EndName { name }
+
+// ── Parameters ────────────────────────────────────────────────────────────────
+
+TypeParameters {
+  "[" (typeParameter (!comma "," typeParameter)*)? "]"
+}
+
+typeParameter {
+  Annotation* Variance? (Definition | Wildcard) TypeParameters? typeBounds? contextBounds?
+}
+
+Variance { Operator }
+
+typeBounds { ((SubType | SuperType | ViewBound) type)+ }
+
+contextBounds { (":" type)+ }
+
+ClassParameters {
+  "(" ((kw<"implicit"> | ckw<"using">) ~mods)? (classParameter (!comma "," classParameter)*)? ")"
+}
+
+classParameter {
+  modifiers (kw<"val"> | kw<"var">)? (Definition TypeAscription? (Eq expression)? | paramType)
+}
+
+// `x: Int*` collects the rest of the arguments. The star is the same token the
+// multiplication operator is, told apart by standing where no operand follows.
+paramType { ByNameType | type (!call Star)? | Star }
+
+ByNameType { (Arrow | ContextArrow) type }
+
+ArgumentList {
+  "(" ckw<"using">? (argument (!comma "," argument)*)? ")"
+}
+
+// `f(xs: _*)` needs no rule of its own: `_` is a type and `*` ends it, so the
+// spread is an ascription like any other.
+argument { expression }
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+TypeAscription { ":" paramType }
+
+type { FunctionType | infixType }
+
+FunctionType {
+  (FunctionTypeParameters | infixType) !arrow (Arrow | ContextArrow) type
+}
+
+FunctionTypeParameters {
+  "(" (kw<"implicit"> | ckw<"using">)? (paramType (!comma "," paramType)*)? ")" ~parenType
+}
+
+infixType {
+  annotatedType (!infix (Operator | "|" | kw<"with">) annotatedType)*
+}
+
+annotatedType { simpleTypeExpr (!infix Annotation)* }
+
+simpleTypeExpr {
+  simpleType (!typeArgs TypeArguments | !deref "." anyName | !deref "." (kw<"type"> | kw<"this">) | !deref Hash anyName | !call RefinementType)*
+}
+
+simpleType {
+  TypeName |
+  Identifier |
+  BacktickName ~name |
+  Wildcard |
+  Literal |
+  stringLiteral |
+  kw<"this"> |
+  kw<"super"> |
+  TupleType |
+  Quoted
+}
+
+TupleType { "(" (paramType (!comma "," paramType)*)? ")" ~parenType }
+
+RefinementType { "{" statements "}" ~newBody }
+
+TypeArguments { "[" (paramType (!comma "," paramType)*)? "]" }
+
+// ── Bodies ────────────────────────────────────────────────────────────────────
+
+// What may stand to the right of `=`, `then`, `else` and their kind: an
+// ordinary expression on the same line, or a block whose braces were never
+// written. This rule is the only place `indent` is reachable from, which is
+// what keeps a region from opening in the middle of an argument list.
+body { expression | IndentedBlock }
+
+// A block holds statements, clauses, or both, because Scala does not decide
+// which it is until it has been read. `{ case x => y }` is a function written
+// as a block of clauses, and `{ case class A() }` is a block holding a
+// definition, and the two are told apart four tokens in.
+blockItems { (Semi | statement | CaseClause)* }
+
+IndentedBlock { indent blockItems dedent }
+
+Block { "{" blockItems "}" }
+
+// A template body opens on a brace, or on the colon Scala 3 puts at the end of
+// the line, or on nothing at all where a `with` or an `extension` came first.
+TemplateBody {
+  "{" SelfType? statements "}" ~newBody |
+  ":" indent SelfType? statements dedent |
+  indent SelfType? statements dedent
+}
+
+SelfType { (name ~selfType | kw<"this"> ~selfType) TypeAscription? Arrow }
+
+// A clause's body is `statements`, which cannot hold a clause of its own. That
+// is the whole of what ends one `case` where the next begins.
+// The body runs to the next clause, so a separator standing after it belongs
+// to the body rather than to the block around it. Nothing else in the language
+// reaches this position, and both readings parse, so it is settled here rather
+// than left for the parser to weigh twice over every clause in the file.
+CaseClause { CaseKeyword pattern Guard? Arrow caseBody }
+
+caseBody { (!caseTail Semi | !caseTail statement)* }
+
+Guard { kw<"if"> expression }
+
+// ── Expressions ───────────────────────────────────────────────────────────────
+
+expression {
+  IfExpression |
+  WhileExpression |
+  DoWhileExpression |
+  ForExpression |
+  TryExpression |
+  ThrowExpression |
+  ReturnExpression |
+  Lambda |
+  Assignment |
+  MatchExpression |
+  Ascription |
+  infixExpression
+}
+
+IfExpression {
+  kw<"if"> condition body (!elseClause kw<"else"> body)?
+}
+
+// Scala 2 brackets the condition, Scala 3 closes it with `then`.
+condition { ParenthesizedExpression ~cond | expression ~cond ckw<"then"> }
+
+WhileExpression {
+  kw<"while"> (ParenthesizedExpression ~cond | expression ~cond kw<"do">) body
+}
+
+DoWhileExpression {
+  kw<"do"> body Semi? kw<"while"> ParenthesizedExpression
+}
+
+ForExpression {
+  kw<"for"> enumerators (kw<"yield">? body)
+}
+
+// The bare form holds one generator, which is how `for x <- xs yield f(x)` is
+// written. Where there are several, Scala 2 brackets them and Scala 3 indents
+// them, and both forms say where the list stops; the bare one does not, and
+// reading it greedily would take the body of the loop for another generator.
+enumerators {
+  "(" enumerator+ ")" |
+  "{" enumerator+ "}" |
+  enumerator |
+  indent enumerator+ dedent
+}
+
+enumerator { Semi | Generator | ForBinding | Guard }
+
+Generator { CaseKeyword? pattern LeftArrow expression }
+
+ForBinding { (kw<"val"> | ckw<"inline">)? pattern Eq expression }
+
+TryExpression {
+  kw<"try"> body (!elseClause kw<"catch"> catchBody)? (!elseClause kw<"finally"> body)?
+}
+
+catchBody { body | CaseClause }
+
+ThrowExpression { kw<"throw"> expression }
+
+// Whether the word carries a value is decided by what follows it, and the
+// grammar cannot ask. Written against a token that exists only where no line
+// break did, the question becomes one the tokenizer can answer, and the parser
+// is left with nothing to weigh. @lezer/javascript plays the same trick for the
+// same word.
+ReturnExpression { kw<"return"> (noSemi expression)? }
+
+Lambda {
+  lambdaHead !arrow (Arrow | ContextArrow) body
+}
+
+lambdaHead {
+  LambdaParameters |
+  Definition |
+  Wildcard ~bind |
+  kw<"implicit"> Definition
+}
+
+LambdaParameters {
+  "(" (kw<"implicit"> | ckw<"using">)? (lambdaParameter (!comma "," lambdaParameter)*)? ")" ~unit
+}
+
+lambdaParameter { (Definition | Wildcard ~bind) TypeAscription? }
+
+Assignment { infixExpression !assign Eq body }
+
+MatchExpression { infixExpression !matchExpr kw<"match"> (Block | IndentedBlock) }
+
+Ascription { infixExpression !ascribe ":" (paramType | Annotation+) }
+
+infixExpression {
+  prefixExpression (!infix infixOperator prefixExpression)*
+}
+
+// A word is an operator too: `1 to 10`, `xs mkString ", "`. Scala calls it an
+// infix method, and a reader wants it coloured like the symbols beside it
+// rather than like a variable.
+infixOperator { Operator | Star | InfixName | "|" | Hash | At }
+
+InfixName { name }
+
+prefixExpression {
+  PrefixExpression { !prefix Operator prefixExpression } |
+  postfixExpression
+}
+
+// Postfix notation, `xs head`, is deliberately absent. Both readings of
+// `1 to 10` parse: an infix call on a range, or a postfix call followed by a
+// stray `10` standing as its own statement, and nothing later in the file says
+// which was meant. Keeping it would cost every `x max y` and `xs mkString ", "`
+// in the corpus to buy a form Scala 2.13 put behind an import and Scala 3
+// removed.
+postfixExpression { simpleExpression }
+
+simpleExpression {
+  atom (
+    !deref "." (name | TypeName | kw<"type"> | kw<"this"> | kw<"super">) |
+    !typeArgs TypeArguments |
+    !call ArgumentList |
+    !call Wildcard |
+    !call Block
+  )*
+}
+
+atom {
+  Literal |
+  stringLiteral |
+  Identifier ~selfType |
+  TypeName |
+  BacktickName ~name |
+  Wildcard ~bind |
+  kw<"this"> ~selfType |
+  kw<"null"> |
+  Super |
+  NewExpression |
+  ParenthesizedExpression |
+  UnitLiteral |
+  Block |
+  Quoted |
+  Spliced |
+  SymbolLiteral
+}
+
+Super { kw<"super"> }
+
+NewExpression { kw<"new"> (constructors (!call TemplateBody)? | TemplateBody) }
+
+// Also the unit value and every tuple, which Scala writes the same way.
+ParenthesizedExpression { "(" expression (!comma "," expression)* ")" }
+
+UnitLiteral { "(" ")" ~unit }
+
+// Scala 3 macros: `'{ ... }` is code held rather than run, and `${ ... }` puts
+// a hole in it.
+Quoted { Quote (Block | TypeArguments) }
+
+Spliced { Splice Block }
+
+// ── Patterns ──────────────────────────────────────────────────────────────────
+
+pattern { patternNoAlt ("|" patternNoAlt)* }
+
+patternNoAlt {
+  BoundPattern |
+  TypedPattern |
+  infixPattern
+}
+
+BoundPattern { (Definition ~bind | Wildcard ~bind) At patternNoAlt }
+
+TypedPattern { (Definition ~bind | Wildcard ~bind) ":" patternType }
+
+patternType { infixType Star? }
+
+infixPattern { simplePattern (!infix (Operator | Star | InfixName) simplePattern)* }
+
+simplePattern {
+  ConstructorPattern |
+  Literal |
+  stringLiteral |
+  SymbolLiteral |
+  SeqWildcard |
+  Wildcard ~bind |
+  kw<"this"> |
+  kw<"null"> |
+  TypeName ~name |
+  Definition ~bind |
+  TuplePattern |
+  Quoted
+}
+
+SeqWildcard { Wildcard !call Star }
+
+ConstructorPattern {
+  patternPath (!typeArgs TypeArguments)? PatternArguments
+}
+
+patternPath { (TypeName ~name | Identifier | BacktickName ~name) (!deref "." name)* }
+
+PatternArguments { "(" (pattern (!comma "," pattern)*)? ")" }
+
+TuplePattern { "(" (pattern (!comma "," pattern)*)? ")" }
+
+// ── Strings ───────────────────────────────────────────────────────────────────
+
+stringLiteral { String | RawString | InterpolatedString | InterpolatedRawString }
+
+String { StringStart StringContent* StringEnd }
+
+RawString { RawStart RawContent* RawEnd }
+
+InterpolatedString { InterpolatorName IStringStart interpolationPart* IStringEnd }
+
+InterpolatedRawString { InterpolatorName IRawStart interpolationPart* IRawEnd }
+
+interpolationPart {
+  IStringContent | IRawContent | Escape | InterpolationVar | Interpolation
+}
+
+Interpolation { InterpolationOpen statements "}" }
+
+// ── Names and literals ────────────────────────────────────────────────────────
+
+name { Identifier | BacktickName ~name }
+
+Identifier { identifier ~name }
+
+TypeName { capitalIdentifier ~name }
+
+Definition { identifier ~name | capitalIdentifier ~name | BacktickName ~name }
+
+Literal { IntegerLiteral | FloatLiteral | CharLiteral | Boolean }
+
+Boolean { @specialize[@name=Boolean]<identifier, "true" | "false"> }
+
+kw<word> { @specialize[@name={word}]<identifier, word> }
+
+// A word Scala 3 added that Scala 2 spells as an ordinary name. `open`,
+// `inline`, `end` and `extension` are somebody's method in half the files in
+// the corpus, so each is extended into rather than reserved: where the grammar
+// wants the keyword it gets it, and everywhere else the name survives.
+ckw<word> { @extend[@name={word}]<identifier, word> }
+
+@skip { spaces | newline | LineComment | BlockComment | DocComment }
+
+@context trackRegions from "./tokens"
+
+@external tokens layout from "./tokens" {
+  indent,
+  dedent,
+  insertSemi
+}
+
+@external tokens noSemicolon from "./tokens" {
+  noSemi
+}
+
+@external tokens comments from "./tokens" {
+  LineComment,
+  BlockComment,
+  DocComment
+}
+
+@external tokens quotes from "./tokens" {
+  CharLiteral,
+  SymbolLiteral,
+  Quote,
+  Splice
+}
+
+@external tokens operators from "./tokens" {
+  Operator
+}
+
+@external tokens names from "./tokens" {
+  identifier,
+  capitalIdentifier,
+  BacktickName,
+  InterpolatorName,
+  CaseKeyword,
+  CaseModifier
+}
+
+@external tokens strings from "./tokens" {
+  StringStart,
+  StringContent,
+  StringEnd,
+  RawStart,
+  RawContent,
+  RawEnd,
+  IStringStart,
+  IStringContent,
+  IStringEnd,
+  IRawStart,
+  IRawContent,
+  IRawEnd,
+  Escape,
+  InterpolationVar,
+  InterpolationOpen
+}
+
+@tokens {
+  spaces[@export] { $[ \t\u{b}\u{c}\u{a0}\u{1680}\u{2000}-\u{200a}\u{202f}\u{205f}\u{3000}\u{feff}]+ }
+  newline[@export] { $[\r\n\u{2028}\u{2029}] }
+
+  IntegerLiteral {
+    ("0" $[xX] $[0-9a-fA-F_]+ | $[0-9] $[0-9_]*) $[lL]?
+  }
+
+  FloatLiteral {
+    $[0-9] $[0-9_]* "." $[0-9] $[0-9_]* ($[eE] $[+\-]? $[0-9]+)? $[fFdD]? |
+    $[0-9] $[0-9_]* $[eE] $[+\-]? $[0-9]+ $[fFdD]? |
+    $[0-9] $[0-9_]* $[fFdD]
+  }
+
+  Wildcard { "_" }
+
+  Star { "*" }
+
+  Arrow { "=>" | "⇒" }
+  ContextArrow { "?=>" }
+  LeftArrow { "<-" | "←" }
+  SubType { "<:" }
+  SuperType { ">:" }
+  ViewBound { "<%" }
+  Eq { "=" }
+  Hash { "#" }
+  At { "@" }
+
+  "(" ")" "[" "]" "{" "}"
+  "," ";" ":" "." "|"
+
+  @precedence { FloatLiteral, IntegerLiteral, "." }
+  @precedence { ContextArrow, Arrow, Eq }
+  @precedence { SubType, ViewBound, LeftArrow }
+}
+
+@detectDelim
