@@ -11,16 +11,14 @@ val h = null
 
 ==>
 
-CompilationUnit(
-  ValDefinition(val, Definition, Eq, Literal(IntegerLiteral)), Semi,
-  ValDefinition(val, Definition, Eq, Literal(IntegerLiteral)), Semi,
-  ValDefinition(val, Definition, Eq, Literal(FloatLiteral)), Semi,
-  ValDefinition(val, Definition, Eq, Literal(FloatLiteral)), Semi,
-  ValDefinition(val, Definition, Eq, Literal(FloatLiteral)), Semi,
-  ValDefinition(val, Definition, Eq, Literal(CharLiteral)), Semi,
-  ValDefinition(val, Definition, Eq, Literal(Boolean)), Semi,
-  ValDefinition(val, Definition, Eq, null)
-)
+CompilationUnit(ValDefinition(val,Definition,Eq,Literal(IntegerLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(IntegerLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(FloatLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(FloatLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(FloatLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(CharLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(Boolean)),Semi,
+  ValDefinition(val,Definition,Eq,null))
 
 # Strings, interpolation and escapes
 
@@ -31,19 +29,10 @@ val padded = f"$value%2.2f"
 
 ==>
 
-CompilationUnit(
-  ValDefinition(val, Definition, Eq, String(StringStart, StringContent, Escape, StringContent, StringEnd)),
-  Semi,
-  ValDefinition(val, Definition, Eq, RawString(RawStart, RawContent, RawEnd)),
-  Semi,
-  ValDefinition(val, Definition, Eq, InterpolatedString(
-    InterpolatorName, IStringStart, IStringContent, InterpolationVar, IStringContent,
-    Interpolation(InterpolationOpen, Literal(IntegerLiteral), Operator, Literal(IntegerLiteral), "}"),
-    IStringEnd)),
-  Semi,
-  ValDefinition(val, Definition, Eq, InterpolatedString(
-    InterpolatorName, IStringStart, InterpolationVar, IStringContent, IStringEnd))
-)
+CompilationUnit(ValDefinition(val,Definition,Eq,String(StringStart,StringContent,Escape,StringContent,StringEnd)),
+  Semi,ValDefinition(val,Definition,Eq,RawString(RawStart,RawContent,RawEnd)),
+  Semi,ValDefinition(val,Definition,Eq,InterpolatedString(InterpolatorName,IStringStart,IStringContent,InterpolationVar,IStringContent,Interpolation(InterpolationOpen,Literal(IntegerLiteral),Operator,Literal(IntegerLiteral),"}"),IStringEnd)),
+  Semi,ValDefinition(val,Definition,Eq,InterpolatedString(InterpolatorName,IStringStart,InterpolationVar,IStringContent,IStringEnd)))
 
 # A dollar in a plain string is a dollar
 
@@ -51,7 +40,7 @@ val re = "cost: $10"
 
 ==>
 
-CompilationUnit(ValDefinition(val, Definition, Eq, String(StringStart, StringContent, StringEnd)))
+CompilationUnit(ValDefinition(val,Definition,Eq,String(StringStart,StringContent,StringEnd)))
 
 # Infix operators, symbolic and named
 
@@ -61,13 +50,11 @@ val joined = xs mkString ", "
 
 ==>
 
-CompilationUnit(
-  ValDefinition(val, Definition, Eq, Literal(IntegerLiteral), Operator, Literal(IntegerLiteral), Operator, Literal(IntegerLiteral)),
-  Semi,
-  ValDefinition(val, Definition, Eq, Literal(IntegerLiteral), InfixName(Identifier), Literal(IntegerLiteral)),
-  Semi,
-  ValDefinition(val, Definition, Eq, Identifier, InfixName(Identifier), String(StringStart, StringContent, StringEnd))
-)
+CompilationUnit(ValDefinition(val,Definition,Eq,Literal(IntegerLiteral),
+    Operator,Literal(IntegerLiteral),Star,Literal(IntegerLiteral)),
+  Semi,ValDefinition(val,Definition,Eq,Literal(IntegerLiteral),
+    InfixName(Identifier),Literal(IntegerLiteral)),Semi,ValDefinition(val,
+    Definition,Eq,Identifier,InfixName(Identifier),String(StringStart,StringContent,StringEnd)))
 
 # Calls, chains and block arguments
 
@@ -76,14 +63,12 @@ xs.foldLeft(0) { (acc, x) => acc + x }
 
 ==>
 
-CompilationUnit(
-  Identifier, ".", Identifier, ArgumentList("(", Wildcard, Operator, Literal(IntegerLiteral), ")"),
-  ".", Identifier, ArgumentList("(", Wildcard, Operator, Literal(IntegerLiteral), ")"),
-  ".", Identifier, ArgumentList("(", Identifier, ")"),
-  Semi,
-  Identifier, ".", Identifier, ArgumentList("(", Literal(IntegerLiteral), ")"),
-  Block("{", Lambda(LambdaParameters("(", Definition, ",", Definition, ")"), Arrow, Identifier, Operator, Identifier), "}")
-)
+CompilationUnit(Identifier,".",Identifier,ArgumentList("(",Wildcard,Star,Literal(IntegerLiteral),")"),
+  ".",Identifier,ArgumentList("(",Wildcard,Operator,Literal(IntegerLiteral),")"),
+  ".",Identifier,ArgumentList("(",Identifier,")"),Semi,Identifier,
+  ".",Identifier,ArgumentList("(",Literal(IntegerLiteral),")"),
+  Block("{",Lambda(LambdaParameters("(",Definition,",",Definition,")"),Arrow,Identifier,Operator,Identifier),
+    "}"))
 
 # Lambdas
 
@@ -92,12 +77,8 @@ val nothing = () => ()
 
 ==>
 
-CompilationUnit(
-  ValDefinition(val, Definition, Eq,
-    Lambda(LambdaParameters("(", Definition, TypeAscription(":", TypeName), ")"), Arrow, Identifier, Operator, Literal(IntegerLiteral))),
-  Semi,
-  ValDefinition(val, Definition, Eq, Lambda(LambdaParameters("(", ")"), Arrow, UnitLiteral("(", ")")))
-)
+CompilationUnit(ValDefinition(val,Definition,Eq,Lambda(LambdaParameters("(",Definition,TypeAscription(":",TypeName),")"),Arrow,Identifier,Operator,Literal(IntegerLiteral))),
+  Semi,ValDefinition(val,Definition,Eq,Lambda(LambdaParameters("(",")"),Arrow,UnitLiteral("(",")"))))
 
 # if, while and for
 
@@ -108,20 +89,14 @@ for (x <- xs; if x > 0) yield x * 2
 
 ==>
 
-CompilationUnit(
-  IfExpression(if, ParenthesizedExpression("(", Identifier, Operator, Literal(IntegerLiteral), ")"),
-    Identifier, ArgumentList("(", ")"), else, Identifier, ArgumentList("(", ")")),
-  Semi,
-  WhileExpression(while, ParenthesizedExpression("(", Identifier, Operator, Identifier, ")"),
-    Identifier, Operator, Literal(IntegerLiteral)),
-  Semi,
-  ForExpression(for, "(", Generator(Definition, LeftArrow, Literal(IntegerLiteral), InfixName(Identifier), Literal(IntegerLiteral)), ")",
-    Identifier, ArgumentList("(", Identifier, ")")),
-  Semi,
-  ForExpression(for, "(", Generator(Definition, LeftArrow, Identifier), Semi,
-    Guard(if, Identifier, Operator, Literal(IntegerLiteral)), ")",
-    yield, Identifier, Operator, Literal(IntegerLiteral))
-)
+CompilationUnit(IfExpression(if,ParenthesizedExpression("(",Identifier,Operator,Literal(IntegerLiteral),")"),
+    Identifier,ArgumentList("(",")"),else,Identifier,ArgumentList("(",")")),
+  Semi,WhileExpression(while,ParenthesizedExpression("(",Identifier,Operator,Identifier,")"),
+    Identifier,Operator,Literal(IntegerLiteral)),Semi,ForExpression(for,
+    "(",Generator(Definition,LeftArrow,Literal(IntegerLiteral),InfixName(Identifier),Literal(IntegerLiteral)),")",
+    Identifier,ArgumentList("(",Identifier,")")),Semi,ForExpression(for,
+    "(",Generator(Definition,LeftArrow,Identifier),Semi(";"),Guard(if,Identifier,Operator,Literal(IntegerLiteral)),")",
+    yield,Identifier,Star,Literal(IntegerLiteral)))
 
 # new, this and super
 
@@ -130,12 +105,8 @@ val anon = new Runnable { def run(): Unit = () }
 
 ==>
 
-CompilationUnit(
-  ValDefinition(val, Definition, Eq, NewExpression(new, TypeName, ArgumentList("(", Literal(IntegerLiteral), ",", Literal(IntegerLiteral), ")"))),
-  Semi,
-  ValDefinition(val, Definition, Eq, NewExpression(new, TypeName,
-    TemplateBody("{", DefDefinition(def, DefName, ClassParameters("(", ")"), TypeAscription(":", TypeName), Eq, UnitLiteral("(", ")")), "}")))
-)
+CompilationUnit(ValDefinition(val,Definition,Eq,NewExpression(new,TypeName,ArgumentList("(",Literal(IntegerLiteral),",",Literal(IntegerLiteral),")"))),
+  Semi,ValDefinition(val,Definition,Eq,NewExpression(new,TypeName,RefinementType("{",DefDefinition(def,DefName,ClassParameters("(",")"),TypeAscription(":",TypeName),Eq,UnitLiteral("(",")")),"}"))))
 
 # Eta expansion and path-dependent names
 
@@ -144,10 +115,6 @@ val t: Foo.this.bar.type = Foo.this.bar
 
 ==>
 
-CompilationUnit(
-  ValDefinition(val, Definition, Eq, Identifier, Wildcard),
-  Semi,
-  ValDefinition(val, Definition,
-    TypeAscription(":", TypeName, ".", this, ".", Identifier, ".", type),
-    Eq, TypeName, ".", this, ".", Identifier)
-)
+CompilationUnit(ValDefinition(val,Definition,Eq,Identifier,Wildcard),
+  Semi,ValDefinition(val,TypedPattern(Definition,":",TypeName,".",this,".",Identifier,".",type),
+    Eq,TypeName,".",this,".",Identifier))

@@ -10,19 +10,12 @@ import a.b.{c => d}
 
 ==>
 
-CompilationUnit(
-  PackageClause(package, QualifiedName(Identifier, Identifier, Identifier)),
-  Semi,
-  Import(import, ImportPath(Identifier, ".", Identifier, ".", Identifier, ".", ImportSelectors("{", TypeName, ",", TypeName, "}"))),
-  Semi,
-  Import(import, ImportPath(Identifier, ".", Identifier, ".", Wildcard)),
-  Semi,
-  Import(import, ImportPath(Identifier, ".", Identifier, ".", Identifier, ".", TypeName)),
-  Semi,
-  Import(import, ImportPath(Identifier, ".", Identifier, ".", Identifier, ".", given)),
-  Semi,
-  Import(import, ImportPath(Identifier, ".", Identifier, ".", ImportSelectors("{", Identifier, Arrow, Identifier, "}")))
-)
+CompilationUnit(PackageClause(package,QualifiedName(Identifier,".",Identifier,".",Identifier)),
+  Semi,Import(import,ImportPath(Identifier,".",Identifier,".",Identifier,".",ImportSelectors("{",TypeName,",",TypeName,"}"))),
+  Semi,Import(import,ImportPath(Identifier,".",Identifier,".",Wildcard)),
+  Semi,Import(import,ImportPath(Identifier,".",Identifier,".",Identifier,".",TypeName)),
+  Semi,Import(import,ImportPath(Identifier,".",Identifier,".",Identifier,".",given)),
+  Semi,Import(import,ImportPath(Identifier,".",Identifier,".",ImportSelectors("{",Identifier,Arrow,Identifier,"}"))))
 
 # Class with parameters and a body
 
@@ -32,16 +25,8 @@ class Point(val x: Double, val y: Double) {
 
 ==>
 
-CompilationUnit(
-  ClassDefinition(
-    class, Definition,
-    ClassParameters("(", val, Definition, TypeAscription(":", TypeName), ",", val, Definition, TypeAscription(":", TypeName), ")"),
-    TemplateBody("{",
-      DefDefinition(def, DefName, TypeAscription(":", TypeName), Eq,
-        Identifier, ".", Identifier, ArgumentList("(", Identifier, Operator, Identifier, Operator, Identifier, Operator, Identifier, ")")),
-      "}")
-  )
-)
+CompilationUnit(ClassDefinition(class,Definition,ClassParameters("(",val,Definition,TypeAscription(":",TypeName),",",val,Definition,TypeAscription(":",TypeName),")"),
+    TemplateBody("{",Semi,DefDefinition(def,DefName,TypeAscription(":",TypeName),Eq,Identifier,".",Identifier,ArgumentList("(",Identifier,Star,Identifier,Operator,Identifier,Star,Identifier,")")),"}")))
 
 # Case class, object, trait
 
@@ -51,13 +36,10 @@ sealed trait Shape
 
 ==>
 
-CompilationUnit(
-  ClassDefinition(CaseModifier, class, Definition, ClassParameters("(", Definition, TypeAscription(":", TypeName), ")")),
-  Semi,
-  ObjectDefinition(CaseModifier, object, Definition),
-  Semi,
-  TraitDefinition(Modifier(sealed), trait, Definition)
-)
+CompilationUnit(ClassDefinition(CaseModifier,class,Definition,
+    ClassParameters("(",Definition,TypeAscription(":",TypeName),")")),
+  Semi,ObjectDefinition(CaseModifier,object,Definition),Semi,
+  TraitDefinition(Modifier(sealed),trait,Definition))
 
 # Extends and with
 
@@ -65,11 +47,9 @@ class Impl extends cats.kernel.Eq[Int] with Serializable
 
 ==>
 
-CompilationUnit(
-  ClassDefinition(class, Definition,
-    Extends(extends), Identifier, ".", Identifier, ".", TypeName, TypeArguments("[", TypeName, "]"),
-    with, TypeName)
-)
+CompilationUnit(ClassDefinition(class,Definition,Extends(extends),
+    Identifier,".",Identifier,".",TypeName,TypeArguments("[",TypeName,"]"),
+    with,TypeName))
 
 # Type parameters, variance and bounds
 
@@ -78,13 +58,9 @@ type Alias = Map[String, Int]
 
 ==>
 
-CompilationUnit(
-  TraitDefinition(trait, Definition,
-    TypeParameters("[", Variance(Operator), Definition, SubType, TypeName, ",", Variance(Operator), Definition, "]"),
-    TemplateBody("{", DefDefinition(def, DefName, TypeAscription(":", TypeName)), "}")),
-  Semi,
-  TypeDefinition(type, Definition, Eq, TypeName, TypeArguments("[", TypeName, ",", TypeName, "]"))
-)
+CompilationUnit(TraitDefinition(trait,Definition,TypeParameters("[",Variance(Operator),Definition,SubType,TypeName,",",Variance(Operator),Definition,"]"),
+    TemplateBody("{",DefDefinition(def,DefName,TypeAscription(":",TypeName)),"}")),
+  Semi,TypeDefinition(type,Definition,Eq,TypeName,TypeArguments("[",TypeName,",",TypeName,"]")))
 
 # By-name and repeated parameters
 
@@ -93,15 +69,10 @@ def all(xs: Int*): Int = 0
 
 ==>
 
-CompilationUnit(
-  DefDefinition(def, DefName,
-    ClassParameters("(", Definition, TypeAscription(":", ByNameType(Arrow, TypeName)), ")"),
-    TypeAscription(":", TypeName), Eq, Identifier),
-  Semi,
-  DefDefinition(def, DefName,
-    ClassParameters("(", Definition, TypeAscription(":", TypeName, Star), ")"),
-    TypeAscription(":", TypeName), Eq, Literal(IntegerLiteral))
-)
+CompilationUnit(DefDefinition(def,DefName,ClassParameters("(",Definition,TypeAscription(":",ByNameType(Arrow,TypeName)),")"),
+    TypeAscription(":",TypeName),Eq,Identifier),Semi,DefDefinition(def,
+    DefName,ClassParameters("(",Definition,TypeAscription(":",TypeName,Star),")"),
+    TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))
 
 # Implicits and annotations
 
@@ -110,13 +81,9 @@ implicit val ordering: Ordering[Int] = Ordering.Int
 
 ==>
 
-CompilationUnit(
-  ValDefinition(
-    Annotation(At, TypeName, ArgumentList("(", String(StringStart, StringContent, StringEnd), ",", String(StringStart, StringContent, StringEnd), ")")),
-    Modifier(implicit), val, Definition,
-    TypeAscription(":", TypeName, TypeArguments("[", TypeName, "]")),
-    Eq, TypeName, ".", TypeName)
-)
+CompilationUnit(ValDefinition(Annotation(At,Identifier,ArgumentList("(",String(StringStart,StringContent,StringEnd),",",String(StringStart,StringContent,StringEnd),")")),
+    Modifier(implicit),val,TypedPattern(Definition,":",TypeName,TypeArguments("[",TypeName,"]")),
+    Eq,TypeName,".",TypeName))
 
 # A method named with symbols
 
@@ -124,11 +91,8 @@ def <+>(other: Int): Int = other
 
 ==>
 
-CompilationUnit(
-  DefDefinition(def, DefName,
-    ClassParameters("(", Definition, TypeAscription(":", TypeName), ")"),
-    TypeAscription(":", TypeName), Eq, Identifier)
-)
+CompilationUnit(DefDefinition(def,DefName(Operator),ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+    TypeAscription(":",TypeName),Eq,Identifier))
 
 # Access modifiers
 
@@ -137,8 +101,6 @@ protected def guarded: Int = 1
 
 ==>
 
-CompilationUnit(
-  ClassDefinition(Modifier(AccessModifier(private, AccessQualifier("[", Identifier, "]"))), class, Definition),
-  Semi,
-  DefDefinition(Modifier(AccessModifier(protected)), def, DefName, TypeAscription(":", TypeName), Eq, Literal(IntegerLiteral))
-)
+CompilationUnit(ClassDefinition(Modifier(AccessModifier(private,AccessQualifier("[",Identifier,"]"))),
+    class,Definition),Semi,DefDefinition(Modifier(AccessModifier(protected)),
+    def,DefName,TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))

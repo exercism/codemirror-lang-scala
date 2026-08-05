@@ -1,0 +1,93 @@
+# A body opened by a colon
+
+object Main:
+  def greet(name: String): Unit =
+    println(name)
+
+  val x = 1
+
+==>
+
+CompilationUnit(ObjectDefinition(object,Definition,TemplateBody(":",DefDefinition(def,DefName,ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),TypeAscription(":",TypeName),Eq,IndentedBlock(Identifier,ArgumentList("(",Identifier,")"))),ValDefinition(val,Definition,Eq,Literal(IntegerLiteral)))))
+
+# Given, using and extension
+
+given ordInt: Ordering[Int] = Ordering.Int
+def show[A](a: A)(using s: Show[A]): String = s.show(a)
+
+extension (x: Int)
+  def double: Int = x * 2
+
+==>
+
+CompilationUnit(GivenDefinition(given,Definition,TypeAscription(":",TypeName,TypeArguments("[",TypeName,"]")),
+    Eq,TypeName,".",TypeName),Semi,DefDefinition(def,DefName,
+    TypeParameters("[",Definition,"]"),ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+    ClassParameters("(",using,Definition,TypeAscription(":",TypeName,TypeArguments("[",TypeName,"]")),")"),
+    TypeAscription(":",TypeName),Eq,Identifier,".",Identifier,
+    ArgumentList("(",Identifier,")")),Semi,ExtensionDefinition(ExtensionKeyword,
+    ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+    TemplateBody(DefDefinition(def,DefName,TypeAscription(":",TypeName),Eq,Identifier,Star,Literal(IntegerLiteral)))))
+
+# Enum with cases
+
+enum Colour:
+  case Red, Green, Blue
+
+enum Option[+A]:
+  case Some(value: A)
+  case None
+
+==>
+
+CompilationUnit(EnumDefinition(enum,Definition,EnumBody(":",EnumCase(CaseKeyword,Definition,",",Definition,",",Definition))),
+  EnumDefinition(enum,Definition,TypeParameters("[",Variance(Operator),Definition,"]"),
+    EnumBody(":",EnumCase(CaseKeyword,Definition,ClassParameters("(",Definition,TypeAscription(":",TypeName),")")),Semi,EnumCase(CaseKeyword,Definition))))
+
+# End markers
+
+object Big:
+  def f = 1
+end Big
+
+==>
+
+CompilationUnit(ObjectDefinition(object,Definition,TemplateBody(":",DefDefinition(def,DefName,Eq,Literal(IntegerLiteral)))),
+  End(EndKeyword,EndName(TypeName)))
+
+# if/then/else without brackets
+
+if x > 0 then f() else g()
+while x > 0 do f()
+
+==>
+
+CompilationUnit(IfExpression(if,Identifier,Operator,Literal(IntegerLiteral),
+    then,Identifier,ArgumentList("(",")"),else,Identifier,ArgumentList("(",")")),
+  Semi,WhileExpression(while,Identifier,Operator,Literal(IntegerLiteral),
+    do,Identifier,ArgumentList("(",")")))
+
+# Match without braces
+
+x match
+  case 1 => "one"
+  case _ => "many"
+
+==>
+
+CompilationUnit(MatchExpression(Identifier,match,IndentedBlock(CaseClause(CaseKeyword,Literal(IntegerLiteral),Arrow,String(StringStart,StringContent,StringEnd),Semi),CaseClause(CaseKeyword,Wildcard,Arrow,String(StringStart,StringContent,StringEnd)))))
+
+# Modifiers Scala 3 added
+
+opaque type Age = Int
+inline def twice(x: Int): Int = x * 2
+transparent inline def pick: Any = 1
+
+==>
+
+CompilationUnit(TypeDefinition(Modifier(ModifierWord),type,Definition,
+    Eq,TypeName),Semi,DefDefinition(Modifier(ModifierWord),def,
+    DefName,ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+    TypeAscription(":",TypeName),Eq,Identifier,Star,Literal(IntegerLiteral)),
+  Semi,DefDefinition(Modifier(ModifierWord),Modifier(ModifierWord),
+    def,DefName,TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))

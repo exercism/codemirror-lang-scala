@@ -16,6 +16,9 @@ import {
   InterpolatorName,
   CaseKeyword,
   CaseModifier,
+  ModifierWord,
+  ExtensionKeyword,
+  EndKeyword,
   CharLiteral,
   SymbolLiteral,
   Quote,
@@ -187,8 +190,18 @@ class Region {
   }
 }
 
-// Nothing is open, and a region may open at any column including the first.
-const topLevel = new Region(null, -1)
+// Nothing is open. The column is the left margin rather than anything further
+// left, because a region has to stand strictly further right than the one
+// around it, and the outermost one is the file itself. Written as -1 the file's
+// own first column counts as indented, and
+//
+//     package com.example
+//
+//     import scala.util.Try
+//
+// opens a body after the package clause and puts the rest of the file inside
+// it.
+const topLevel = new Region(null, 0)
 
 /// What the tokenizer has to remember: which regions are open, and whether a
 /// line break stands between the cursor and the token before it.
@@ -508,9 +521,86 @@ export const names = new ExternalTokenizer((input: InputStream) => {
     return input.acceptToken(modifies ? CaseModifier : CaseKeyword)
   }
 
+  const soft = softKeyword(input, length)
+  if (soft) {
+    input.advance(length)
+    return input.acceptToken(soft)
+  }
+
   input.advance(length)
   input.acceptToken(upper ? capitalIdentifier : identifier)
 })
+
+// The words Scala 3 added without reserving them. Every one of them is also
+// somebody's variable: `end` is a loop bound 1928 times in the corpus this was
+// measured against, `open` is a method on a file, and `inline` is a CSS word
+// somebody stored in a string. So none of them can be a keyword outright.
+//
+// Left as plain names, though, they lose: `inline def f = 1` parses as the name
+// `inline` standing alone and then a definition, which is a reading with no
+// error in it and the wrong one. Both readings survive to the end of the file
+// and nothing later says which was meant.
+//
+// The answer is the one `case` needed: read one word further. A modifier is
+// followed by another modifier or by the thing it modifies, `extension` by the
+// bracket of its parameter, and `end` by the name of what it closes and then
+// the end of its line. Anywhere else the word is a name, and stays one.
+function softKeyword(input: InputStream, length: number): number | null {
+  // `@inline def f = 1` annotates the definition rather than modifying it, and
+  // the word after an `@` is the name of the annotation whatever else it
+  // spells. Reading it as a modifier breaks every `@inline` in the corpus,
+  // which in a library written for the JVM is most of them.
+  if (input.peek(-1) == Ch.At) return null
+
+  if (wordAt(input, 0, "extension")) {
+    const next = skipBlanks(input, length)
+    return next == Ch.ParenL || next == Ch.BracketL ? ExtensionKeyword : null
+  }
+
+  if (wordAt(input, 0, "end")) return closesBlock(input, length) ? EndKeyword : null
+
+  for (const word of modifierWords) {
+    if (wordAt(input, 0, word)) return modifies(input, length) ? ModifierWord : null
+  }
+  return null
+}
+
+const modifierWords = ["infix", "inline", "opaque", "open", "transparent"]
+
+const modifiedBy = [
+  "abstract", "case", "class", "def", "enum", "extension", "final", "given",
+  "implicit", "infix", "inline", "lazy", "object", "opaque", "open",
+  "override", "private", "protected", "sealed", "trait", "transparent",
+  "type", "val", "var"
+]
+
+/// Whether a definition, or another modifier, stands after the word.
+function modifies(input: InputStream, at: number) {
+  let pos = at
+  while (input.peek(pos) == Ch.Space || input.peek(pos) == Ch.Tab) pos++
+  if (pos == at) return false
+  for (const word of modifiedBy) if (wordAt(input, pos, word)) return true
+  return false
+}
+
+/// Whether the `end` at the cursor closes a block: a name or a keyword after
+/// it, and then nothing else on the line.
+function closesBlock(input: InputStream, at: number) {
+  let pos = at
+  while (input.peek(pos) == Ch.Space || input.peek(pos) == Ch.Tab) pos++
+  if (pos == at || !isIdentifierStart(input.peek(pos))) return false
+  while (isIdentifierChar(input.peek(pos))) pos++
+  while (input.peek(pos) == Ch.Space || input.peek(pos) == Ch.Tab) pos++
+  const after = input.peek(pos)
+  return after == Ch.Newline || after == Ch.Return || after == Ch.EOF
+}
+
+/// The first character at or after `at` that is not a space or a tab.
+function skipBlanks(input: InputStream, at: number) {
+  let pos = at
+  while (input.peek(pos) == Ch.Space || input.peek(pos) == Ch.Tab) pos++
+  return input.peek(pos)
+}
 
 // ── Quotes ────────────────────────────────────────────────────────────────────
 

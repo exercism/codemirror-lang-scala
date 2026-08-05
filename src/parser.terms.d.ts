@@ -15,6 +15,11 @@ export declare const identifier: number
 export declare const capitalIdentifier: number
 export declare const BacktickName: number
 export declare const InterpolatorName: number
+export declare const CaseKeyword: number
+export declare const CaseModifier: number
+export declare const ModifierWord: number
+export declare const ExtensionKeyword: number
+export declare const EndKeyword: number
 export declare const CharLiteral: number
 export declare const SymbolLiteral: number
 export declare const Quote: number

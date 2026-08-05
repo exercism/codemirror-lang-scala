@@ -116,8 +116,7 @@ modifiers { (Annotation | Modifier)* ~mods }
 
 Modifier {
   kw<"abstract"> | kw<"final"> | kw<"sealed"> | kw<"implicit"> | kw<"lazy"> |
-  kw<"override"> | ckw<"inline"> | ckw<"opaque"> | ckw<"open"> |
-  ckw<"transparent"> | ckw<"infix"> |
+  kw<"override"> | ModifierWord |
   AccessModifier
 }
 
@@ -220,7 +219,7 @@ givenRest {
 }
 
 ExtensionDefinition {
-  modifiers ckw<"extension"> TypeParameters? (!call ClassParameters)+ extensionBody
+  modifiers ExtensionKeyword TypeParameters? (!call ClassParameters)+ extensionBody
 }
 
 // One method written on the same line, or a body holding several.
@@ -230,12 +229,12 @@ extensionBody { TemplateBody | DefDefinition }
 // name everywhere else in the language, so it is extended into rather than
 // reserved, and counts only in front of the thing it closes.
 End {
-  ckw<"end">
+  EndKeyword
   (EndName | kw<"if"> | kw<"while"> | kw<"for"> | kw<"match"> | kw<"try"> |
-   kw<"new"> | kw<"this"> | kw<"val"> | kw<"given"> | ckw<"extension">)
+   kw<"new"> | kw<"this"> | kw<"val"> | kw<"given">)
 }
 
-EndName { name }
+EndName { anyName }
 
 // ── Parameters ────────────────────────────────────────────────────────────────
 
@@ -409,7 +408,7 @@ enumerator { Semi | Generator | ForBinding | Guard }
 
 Generator { CaseKeyword? kw<"val">? pattern LeftArrow expression }
 
-ForBinding { (kw<"val"> | ckw<"inline">)? pattern Eq expression }
+ForBinding { kw<"val">? pattern Eq expression }
 
 TryExpression {
   kw<"try"> body (!elseClause kw<"catch"> body)? (!elseClause kw<"finally"> body)?
@@ -569,7 +568,7 @@ TuplePattern { "(" (pattern (!comma "," pattern)*)? ")" }
 
 stringLiteral { String | RawString | InterpolatedString | InterpolatedRawString }
 
-String { StringStart StringContent* StringEnd }
+String { StringStart (StringContent | Escape)* StringEnd }
 
 RawString { RawStart RawContent* RawEnd }
 
@@ -593,9 +592,10 @@ TypeName { capitalIdentifier ~name }
 
 Definition { identifier ~name | capitalIdentifier ~name | BacktickName ~name }
 
-Literal { IntegerLiteral | FloatLiteral | CharLiteral | Boolean }
-
-Boolean { @specialize[@name=Boolean]<identifier, "true" | "false"> }
+Literal {
+  IntegerLiteral | FloatLiteral | CharLiteral |
+  @specialize[@name=Boolean]<identifier, "true" | "false">
+}
 
 kw<word> { @specialize[@name={word}]<identifier, word> }
 
@@ -642,7 +642,10 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
   BacktickName,
   InterpolatorName,
   CaseKeyword,
-  CaseModifier
+  CaseModifier,
+  ModifierWord,
+  ExtensionKeyword,
+  EndKeyword
 }
 
 @external tokens strings from "./tokens" {
