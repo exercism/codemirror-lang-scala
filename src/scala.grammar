@@ -412,10 +412,8 @@ Generator { CaseKeyword? pattern LeftArrow expression }
 ForBinding { (kw<"val"> | ckw<"inline">)? pattern Eq expression }
 
 TryExpression {
-  kw<"try"> body (!elseClause kw<"catch"> catchBody)? (!elseClause kw<"finally"> body)?
+  kw<"try"> body (!elseClause kw<"catch"> body)? (!elseClause kw<"finally"> body)?
 }
-
-catchBody { body | CaseClause }
 
 ThrowExpression { kw<"throw"> expression }
 
