@@ -233,7 +233,12 @@ GivenDefinition {
   modifiers kw<"given"> givenSignature? givenRest
 }
 
-givenSignature { Definition TypeParameters? (!call ClassParameters)* }
+// A given may go unnamed, `given [T]: Ord[T] = ...`, and then its signature is
+// nothing but the parameters it takes.
+givenSignature {
+  Definition TypeParameters? (!call ClassParameters)* |
+  TypeParameters (!call ClassParameters)*
+}
 
 // A given names what it provides and then either is it or builds it, and the
 // named form takes a `with` body too: `given ord: Ord[Int] with` and then the
@@ -624,6 +629,7 @@ infixPattern { simplePattern (!infix (Operator | Star | InfixName) simplePattern
 
 simplePattern {
   ConstructorPattern |
+  ExtractorPattern |
   SignedLiteral |
   Literal |
   stringLiteral |
@@ -645,6 +651,15 @@ ConstructorPattern {
   patternPath (!typeArgs TypeArguments)? ~patArgs PatternArguments?
 }
 
+// An extractor is usually a capitalised name and is told from a binding by that
+// alone, but a regular expression is conventionally a lowercase `val` and is
+// matched on all the same: `case emptyWord(s) =>`. A lowercase name reaches
+// here only with its arguments written after it, which is what keeps
+// `case some =>` the binding it is.
+ExtractorPattern {
+  (Identifier | BacktickName ~name) (!typeArgs TypeArguments)? PatternArguments
+}
+
 patternPath {
   TypeName ~name (!deref "." anyName)* |
   (Identifier | BacktickName ~name) (!deref "." anyName)+
@@ -664,11 +679,15 @@ RawString { RawStart RawContent* RawEnd }
 
 InterpolatedString { InterpolatorName IStringStart interpolationPart* IStringEnd }
 
-InterpolatedRawString { InterpolatorName IRawStart interpolationPart* IRawEnd }
+InterpolatedRawString { InterpolatorName IRawStart rawInterpolationPart* IRawEnd }
 
-interpolationPart {
-  IStringContent | IRawContent | Escape | InterpolationVar | Interpolation
-}
+// The two hold different things, and are written down separately because the
+// tokenizer asks the parser which it is in. One rule covering both leaves both
+// contents shiftable inside either, and `s"""..."""` is then read by the reader
+// for a string that ends at its first quote.
+interpolationPart { IStringContent | Escape | InterpolationVar | Interpolation }
+
+rawInterpolationPart { IRawContent | InterpolationVar | Interpolation }
 
 Interpolation { InterpolationOpen statements "}" }
 
