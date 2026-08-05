@@ -86,11 +86,13 @@ ImportSelectors {
   "{" (importSelector (!comma "," importSelector)*)? "}"
 }
 
+// Scala 2 renames what it imports with an arrow and Scala 3 with a word, and a
+// file may hold both.
 importSelector {
   kw<"given"> type? |
   Wildcard |
   Star |
-  anyName (Arrow (anyName | Wildcard))?
+  anyName ((Arrow | ckw<"as">) (anyName | Wildcard))?
 }
 
 QualifiedName { anyName (!deref "." anyName)* }
@@ -233,8 +235,11 @@ GivenDefinition {
 
 givenSignature { Definition TypeParameters? (!call ClassParameters)* }
 
+// A given names what it provides and then either is it or builds it, and the
+// named form takes a `with` body too: `given ord: Ord[Int] with` and then the
+// methods, indented.
 givenRest {
-  TypeAscription (Eq body)? |
+  TypeAscription (kw<"with"> TemplateBody | Eq body)? |
   type (kw<"with"> TemplateBody | Eq body)? |
   Eq body
 }
@@ -323,8 +328,20 @@ FunctionTypeParameters {
 }
 
 infixType {
-  annotatedType (!infix (Operator | "|" | kw<"with">) annotatedType)*
+  annotatedType (!infix (Operator | "|" | kw<"with"> | infixTypeName) annotatedType)*
 }
+
+// A type is applied infix as well as an expression: `A Ior B` is `Ior[A, B]`,
+// and cats and zio are written in it. Without the rule both names still parse,
+// as a type and then a statement standing on its own, and the tree is wrong
+// with no error in it to say so.
+//
+// It has to stand on the line the type started on. A name at the start of the
+// next line is the next statement almost every time, and reading it as a type
+// operator would swallow the statement into the line above it.
+infixTypeName { InfixTypeName }
+
+InfixTypeName { capitalIdentifier ~name }
 
 annotatedType { simpleTypeExpr CaptureSet? (!infix Annotation)* }
 
@@ -351,6 +368,7 @@ simpleType {
   kw<"this"> |
   kw<"super"> |
   TupleType |
+  RefinementType |
   Quoted
 }
 
@@ -578,7 +596,7 @@ UnitLiteral { "(" ")" ~unit }
 // a hole in it.
 Quoted { Quote (Block | TypeArguments) }
 
-Spliced { Splice Block }
+Spliced { Splice (Block | name | TypeName) }
 
 // ── Patterns ──────────────────────────────────────────────────────────────────
 

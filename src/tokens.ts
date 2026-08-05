@@ -738,7 +738,10 @@ function skipBlanks(input: InputStream, at: number) {
 // macro. They are told apart by reading forward, which is cheap here because
 // the answer is never more than a few characters away.
 export const quotes = new ExternalTokenizer((input: InputStream) => {
-  if (input.next == Ch.Dollar && input.peek(1) == Ch.BraceL) {
+  // A hole in quoted code is written `${ ... }` around an expression, and `$x`
+  // where the expression is one name. The second spelling is most of the holes
+  // in dotty's macros.
+  if (input.next == Ch.Dollar && (input.peek(1) == Ch.BraceL || isIdentifierStart(input.peek(1)))) {
     input.advance()
     return input.acceptToken(Splice)
   }
