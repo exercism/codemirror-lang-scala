@@ -2,10 +2,10 @@ import {parser} from "./parser.js"
 import {
   LRLanguage,
   LanguageSupport,
+  TreeIndentContext,
   indentNodeProp,
   foldNodeProp,
-  foldInside,
-  delimitedIndent
+  foldInside
 } from "@codemirror/language"
 import {styleTags, tags as t} from "@lezer/highlight"
 import {completeFromList, CompletionSource} from "@codemirror/autocomplete"
@@ -18,34 +18,59 @@ const bracketed =
 
 const bracketedSquare = "TypeParameters TypeArguments AccessQualifier"
 
+/// One step in from the line the bracket was opened on, and back out again on
+/// the line that closes it.
+///
+/// `delimitedIndent` would do this, but it measures against whichever node
+/// covers the start of that line, and the semicolon Scala 3 has inserted for it
+/// covers the break it was inserted at. A body inside a body then measures
+/// against the line above the one it is on. Scala is also written down a fixed
+/// two spaces rather than aligned under the bracket, so nothing is lost by
+/// working the indentation out here.
+function bodyIndent(closing: string) {
+  return (context: TreeIndentContext) => {
+    const after = context.textAfter
+    const space = after.match(/^\s*/)![0].length
+    const closes = after.slice(space, space + closing.length) == closing
+    return context.lineIndent(context.node.from) + (closes ? 0 : context.unit)
+  }
+}
+
 export const scalaLanguage = LRLanguage.define({
   name: "scala",
   parser: parser.configure({
     props: [
       indentNodeProp.add({
-        [braced]: delimitedIndent({closing: "}"}),
-        [bracketed]: delimitedIndent({closing: ")"}),
-        [bracketedSquare]: delimitedIndent({closing: "]"}),
+        [braced]: bodyIndent("}"),
+        [bracketed]: bodyIndent(")"),
+        [bracketedSquare]: bodyIndent("]"),
         // A clause's body is indented under it although nothing was opened, and
         // the block a Scala 3 body stands in has no bracket to line up with.
-        "CaseClause IndentedBlock": context => context.baseIndent + context.unit,
+        "CaseClause IndentedBlock": context =>
+          context.lineIndent(context.node.from) + context.unit,
         BlockComment: () => null,
         DocComment: () => null
       }),
       foldNodeProp.add({
         [braced]: foldInside,
         "ClassParameters ArgumentList TypeParameters": foldInside,
-        "BlockComment DocComment": foldInside,
+        "BlockComment DocComment": node => ({from: node.from + 2, to: node.to - 2}),
         IndentedBlock: node => ({from: node.from, to: node.to})
       }),
       styleTags({
         "package import export": t.moduleKeyword,
         "class trait object enum def val var type given extension": t.definitionKeyword,
         "case new": t.definitionKeyword,
+        "CaseKeyword CaseModifier": t.definitionKeyword,
+        "ExtensionKeyword EndKeyword": t.definitionKeyword,
         "if else while do for yield match": t.controlKeyword,
         "try catch finally throw return then": t.controlKeyword,
         "abstract final sealed implicit lazy override": t.modifier,
-        "private protected inline opaque open transparent infix using derives": t.modifier,
+        "private protected using derives": t.modifier,
+        // `inline`, `opaque`, `open`, `transparent` and `infix` reach the
+        // parser as one token, because the tokenizer is what tells them from
+        // the names they are also spelled like.
+        ModifierWord: t.modifier,
         "extends with forSome": t.modifier,
         "this super": t.self,
         null: t.null,
@@ -68,7 +93,7 @@ export const scalaLanguage = LRLanguage.define({
         BlockComment: t.blockComment,
         DocComment: t.docComment,
         Annotation: t.meta,
-        "Annotation/TypeName": t.special(t.propertyName),
+        "Annotation/At Annotation/TypeName Annotation/Identifier": t.meta,
         TypeName: t.typeName,
         QualifiedName: t.namespace,
         "PackageClause/QualifiedName": t.namespace,
@@ -76,8 +101,8 @@ export const scalaLanguage = LRLanguage.define({
         "TraitDefinition/Definition EnumDefinition/Definition": t.definition(t.className),
         "TypeDefinition/Definition EnumCase/Definition": t.definition(t.typeName),
         "DefDefinition/DefName": t.definition(t.function(t.variableName)),
-        "classParameter/Definition": t.definition(t.propertyName),
-        "lambdaParameter/Definition": t.definition(t.variableName),
+        "ClassParameter/Definition": t.definition(t.propertyName),
+        "LambdaParameter/Definition": t.definition(t.variableName),
         Definition: t.definition(t.variableName),
         EndName: t.definition(t.variableName),
         "simpleExpression/ArgumentList": t.function(t.variableName),
@@ -87,6 +112,7 @@ export const scalaLanguage = LRLanguage.define({
         BacktickName: t.variableName,
         Operator: t.operator,
         Star: t.arithmeticOperator,
+        Splat: t.operator,
         Variance: t.modifier,
         "SubType SuperType ViewBound": t.typeOperator,
         "Arrow ContextArrow LeftArrow": t.definitionOperator,

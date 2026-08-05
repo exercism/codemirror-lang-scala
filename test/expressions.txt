@@ -67,7 +67,7 @@ CompilationUnit(Identifier,".",Identifier,ArgumentList("(",Wildcard,Star,Literal
   ".",Identifier,ArgumentList("(",Wildcard,Operator,Literal(IntegerLiteral),")"),
   ".",Identifier,ArgumentList("(",Identifier,")"),Semi,Identifier,
   ".",Identifier,ArgumentList("(",Literal(IntegerLiteral),")"),
-  Block("{",Lambda(LambdaParameters("(",Definition,",",Definition,")"),Arrow,Identifier,Operator,Identifier),
+  Block("{",Lambda(LambdaParameters("(",LambdaParameter(Definition),",",LambdaParameter(Definition),")"),Arrow,Identifier,Operator,Identifier),
     "}"))
 
 # Lambdas
@@ -77,7 +77,7 @@ val nothing = () => ()
 
 ==>
 
-CompilationUnit(ValDefinition(val,Definition,Eq,Lambda(LambdaParameters("(",Definition,TypeAscription(":",TypeName),")"),Arrow,Identifier,Operator,Literal(IntegerLiteral))),
+CompilationUnit(ValDefinition(val,Definition,Eq,Lambda(LambdaParameters("(",LambdaParameter(Definition,TypeAscription(":",TypeName)),")"),Arrow,Identifier,Operator,Literal(IntegerLiteral))),
   Semi,ValDefinition(val,Definition,Eq,Lambda(LambdaParameters("(",")"),Arrow,UnitLiteral("(",")"))))
 
 # if, while and for

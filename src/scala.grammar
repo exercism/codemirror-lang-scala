@@ -124,7 +124,7 @@ AccessModifier {
   (kw<"private"> | kw<"protected">) AccessQualifier?
 }
 
-AccessQualifier { "[" (kw<"this"> | name) "]" }
+AccessQualifier { "[" (kw<"this"> | anyName) "]" }
 
 Annotation { At annotationType (!call ArgumentList)* }
 
@@ -151,15 +151,15 @@ EnumDefinition {
 // inside a block of clauses.
 EnumCase {
   modifiers CaseKeyword Definition (!comma "," Definition)*
-    TypeParameters? (!call ClassParameters)* (Extends constructors)?
+    TypeParameters? (!call ClassParameters)* (Extends templateParents)?
 }
 
 templateRest {
-  ~classTail (Extends constructors)? Derives? (!call TemplateBody)?
+  ~classTail (Extends templateParents)? Derives? (!call TemplateBody)?
 }
 
 enumRest {
-  ~classTail (Extends constructors)? Derives? (!call EnumBody)?
+  ~classTail (Extends templateParents)? Derives? (!call EnumBody)?
 }
 
 EnumBody {
@@ -175,6 +175,12 @@ Derives { ckw<"derives"> QualifiedName (!comma "," QualifiedName)* }
 Extends { kw<"extends"> | kw<"with"> }
 
 constructors { constructor (kw<"with"> constructor)* }
+
+// Scala 2 writes `with` between the things a class is made of and Scala 3
+// writes a comma. Both are read here, since a file is free to mix them. Only a
+// class header may use the comma; `new A, B` was never Scala, and reading it as
+// though it were makes the second argument of `f(new A, b)` unplaceable.
+templateParents { constructor ((kw<"with"> | ",") constructor)* }
 
 constructor { annotationType (!call ArgumentList)* }
 
@@ -198,7 +204,7 @@ DefDefinition {
 
 // A method may be named with symbols, which is how `+` and `::` are written
 // down. Nothing else in the language takes a name of that shape.
-DefName { identifier | capitalIdentifier | BacktickName | Operator | Star }
+DefName { identifier | capitalIdentifier | BacktickName | Operator | Star | "|" }
 
 ThisDefinition { kw<"this"> }
 
@@ -253,16 +259,16 @@ typeBounds { ((SubType | SuperType | ViewBound) type)+ }
 contextBounds { (":" type)+ }
 
 ClassParameters {
-  "(" ((kw<"implicit"> | ckw<"using">) ~mods)? (classParameter (!comma "," classParameter)*)? ")"
+  "(" ((kw<"implicit"> | ckw<"using">) ~mods)? (ClassParameter (!comma "," ClassParameter)*)? ")"
 }
 
-classParameter {
+ClassParameter {
   modifiers (kw<"val"> | kw<"var">)? (Definition TypeAscription? (Eq expression)? | paramType)
 }
 
 // `x: Int*` collects the rest of the arguments. The star is the same token the
 // multiplication operator is, told apart by standing where no operand follows.
-paramType { ByNameType | type (!call Star)? | Star }
+paramType { ByNameType | type (!call Splat)? | Splat }
 
 ByNameType { (Arrow | ContextArrow) type }
 
@@ -271,8 +277,9 @@ ArgumentList {
 }
 
 // `f(xs: _*)` needs no rule of its own: `_` is a type and `*` ends it, so the
-// spread is an ascription like any other.
-argument { expression }
+// spread is an ascription like any other. Scala 3 drops the ascription and
+// writes `f(xs*)`, which does.
+argument { expression Splat? }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -301,6 +308,7 @@ simpleTypeExpr {
 simpleType {
   TypeName |
   Identifier |
+  QuestionMark |
   BacktickName ~name |
   Wildcard |
   Literal |
@@ -315,7 +323,14 @@ TupleType { "(" (paramType (!comma "," paramType)*)? ")" ~parenType }
 
 RefinementType { "{" statements "}" ~newBody }
 
-TypeArguments { "[" (paramType (!comma "," paramType)*)? "]" }
+// Scala 3 spells the type nobody named `?`, where Scala 2 spelled it `_`.
+QuestionMark[@name=Wildcard] { "?" }
+
+TypeArguments { "[" (typeArgument (!comma "," typeArgument)*)? "]" }
+
+// Only an argument may be left unsaid, and only an argument may be bounded:
+// `Array[? <: T]` names every array of something under `T`.
+typeArgument { paramType typeBounds? }
 
 // ── Bodies ────────────────────────────────────────────────────────────────────
 
@@ -343,7 +358,11 @@ TemplateBody {
   indent SelfType? statements dedent
 }
 
-SelfType { (name ~selfType | kw<"this"> ~selfType) TypeAscription? Arrow }
+// The arrow closing a self type is the parser's, and a function type would
+// take it for its own, so the type named here stops short of one.
+SelfType { (name ~selfType | kw<"this"> ~selfType) selfAscription? Arrow }
+
+selfAscription[@name=TypeAscription] { ":" infixType }
 
 // A clause's body is `statements`, which cannot hold a clause of its own. That
 // is the whole of what ends one `case` where the next begins.
@@ -435,10 +454,10 @@ lambdaHead {
 }
 
 LambdaParameters {
-  "(" (kw<"implicit"> | ckw<"using">)? (lambdaParameter (!comma "," lambdaParameter)*)? ")" ~unit
+  "(" (kw<"implicit"> | ckw<"using">)? (LambdaParameter (!comma "," LambdaParameter)*)? ")" ~unit
 }
 
-lambdaParameter { (Definition | Wildcard ~bind) TypeAscription? }
+LambdaParameter { (Definition | Wildcard ~bind) TypeAscription? }
 
 Assignment { infixExpression !assign Eq body }
 
@@ -528,7 +547,7 @@ BoundPattern { (Definition ~bind | Wildcard ~bind) At patternNoAlt }
 
 TypedPattern { (Definition ~bind | Wildcard ~bind) ":" patternType }
 
-patternType { infixType Star? }
+patternType { infixType Splat? }
 
 infixPattern { simplePattern (!infix (Operator | Star | InfixName) simplePattern)* }
 
@@ -547,7 +566,7 @@ simplePattern {
   Quoted
 }
 
-SeqWildcard { Wildcard !call Star }
+SeqWildcard { Wildcard !call Splat }
 
 SignedLiteral { Operator Literal }
 
@@ -633,7 +652,8 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 }
 
 @external tokens operators from "./tokens" {
-  Operator
+  Operator,
+  Splat
 }
 
 @external tokens names from "./tokens" {

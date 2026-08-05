@@ -11,6 +11,7 @@ export declare const dedent: number
 export declare const insertSemi: number
 export declare const noSemi: number
 export declare const Operator: number
+export declare const Splat: number
 export declare const identifier: number
 export declare const capitalIdentifier: number
 export declare const BacktickName: number

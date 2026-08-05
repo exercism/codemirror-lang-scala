@@ -8,7 +8,7 @@ object Main:
 
 ==>
 
-CompilationUnit(ObjectDefinition(object,Definition,TemplateBody(":",DefDefinition(def,DefName,ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),TypeAscription(":",TypeName),Eq,IndentedBlock(Identifier,ArgumentList("(",Identifier,")"))),ValDefinition(val,Definition,Eq,Literal(IntegerLiteral)))))
+CompilationUnit(ObjectDefinition(object,Definition,TemplateBody(":",DefDefinition(def,DefName,ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")"),TypeAscription(":",TypeName),Eq,IndentedBlock(Identifier,ArgumentList("(",Identifier,")"))),ValDefinition(val,Definition,Eq,Literal(IntegerLiteral)))))
 
 # Given, using and extension
 
@@ -22,11 +22,11 @@ extension (x: Int)
 
 CompilationUnit(GivenDefinition(given,Definition,TypeAscription(":",TypeName,TypeArguments("[",TypeName,"]")),
     Eq,TypeName,".",TypeName),Semi,DefDefinition(def,DefName,
-    TypeParameters("[",Definition,"]"),ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
-    ClassParameters("(",using,Definition,TypeAscription(":",TypeName,TypeArguments("[",TypeName,"]")),")"),
+    TypeParameters("[",Definition,"]"),ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
+    ClassParameters("(",using,ClassParameter(Definition,TypeAscription(":",TypeName,TypeArguments("[",TypeName,"]"))),")"),
     TypeAscription(":",TypeName),Eq,Identifier,".",Identifier,
     ArgumentList("(",Identifier,")")),Semi,ExtensionDefinition(ExtensionKeyword,
-    ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+    ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
     TemplateBody(DefDefinition(def,DefName,TypeAscription(":",TypeName),Eq,Identifier,Star,Literal(IntegerLiteral)))))
 
 # Enum with cases
@@ -42,7 +42,7 @@ enum Option[+A]:
 
 CompilationUnit(EnumDefinition(enum,Definition,EnumBody(":",EnumCase(CaseKeyword,Definition,",",Definition,",",Definition))),
   EnumDefinition(enum,Definition,TypeParameters("[",Variance(Operator),Definition,"]"),
-    EnumBody(":",EnumCase(CaseKeyword,Definition,ClassParameters("(",Definition,TypeAscription(":",TypeName),")")),Semi,EnumCase(CaseKeyword,Definition))))
+    EnumBody(":",EnumCase(CaseKeyword,Definition,ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")")),Semi,EnumCase(CaseKeyword,Definition))))
 
 # End markers
 
@@ -87,7 +87,7 @@ transparent inline def pick: Any = 1
 
 CompilationUnit(TypeDefinition(Modifier(ModifierWord),type,Definition,
     Eq,TypeName),Semi,DefDefinition(Modifier(ModifierWord),def,
-    DefName,ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+    DefName,ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
     TypeAscription(":",TypeName),Eq,Identifier,Star,Literal(IntegerLiteral)),
   Semi,DefDefinition(Modifier(ModifierWord),Modifier(ModifierWord),
     def,DefName,TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))

@@ -10,6 +10,7 @@ import {
   insertSemi,
   noSemi,
   Operator,
+  Splat,
   identifier,
   capitalIdentifier,
   BacktickName,
@@ -442,7 +443,30 @@ const reservedOperators = new Set([
   "=", "=>", "<-", "<:", ">:", "<%", "#", "@", ":", "|", "*", "?=>", "⇒", "←"
 ])
 
+// `xs*` passes a sequence where several arguments were wanted, and `Int*`
+// collects them. Both are a star standing where nothing follows it, and the
+// grammar cannot see that: by the time the star is read the parser has already
+// chosen to multiply. So the star that ends a list is its own token, decided
+// here by what stands on either side of it.
+//
+// The character in front matters as much as the one behind. `import a.{*, b}`
+// and `import a.*` are stars with a comma after them that end nothing.
+function splatsList(input: InputStream) {
+  const before = input.peek(-1)
+  if (!isIdentifierChar(before) && before != Ch.BracketR && before != Ch.ParenR) return false
+  for (let offset = 1; ; offset++) {
+    const ch = input.peek(offset)
+    if (ch == Ch.Space || ch == Ch.Tab) continue
+    return ch == Ch.ParenR || ch == Ch.Comma
+  }
+}
+
 export const operators = new ExternalTokenizer((input: InputStream) => {
+  if (input.next == Ch.Star && splatsList(input)) {
+    input.advance()
+    return input.acceptToken(Splat)
+  }
+
   if (!isOperatorChar(input.next)) return
 
   let length = 0,

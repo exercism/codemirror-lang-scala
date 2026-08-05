@@ -25,7 +25,7 @@ class Point(val x: Double, val y: Double) {
 
 ==>
 
-CompilationUnit(ClassDefinition(class,Definition,ClassParameters("(",val,Definition,TypeAscription(":",TypeName),",",val,Definition,TypeAscription(":",TypeName),")"),
+CompilationUnit(ClassDefinition(class,Definition,ClassParameters("(",ClassParameter(val,Definition,TypeAscription(":",TypeName)),",",ClassParameter(val,Definition,TypeAscription(":",TypeName)),")"),
     TemplateBody("{",Semi,DefDefinition(def,DefName,TypeAscription(":",TypeName),Eq,Identifier,".",Identifier,ArgumentList("(",Identifier,Star,Identifier,Operator,Identifier,Star,Identifier,")")),"}")))
 
 # Case class, object, trait
@@ -37,7 +37,7 @@ sealed trait Shape
 ==>
 
 CompilationUnit(ClassDefinition(CaseModifier,class,Definition,
-    ClassParameters("(",Definition,TypeAscription(":",TypeName),")")),
+    ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")")),
   Semi,ObjectDefinition(CaseModifier,object,Definition),Semi,
   TraitDefinition(Modifier(sealed),trait,Definition))
 
@@ -69,9 +69,9 @@ def all(xs: Int*): Int = 0
 
 ==>
 
-CompilationUnit(DefDefinition(def,DefName,ClassParameters("(",Definition,TypeAscription(":",ByNameType(Arrow,TypeName)),")"),
+CompilationUnit(DefDefinition(def,DefName,ClassParameters("(",ClassParameter(Definition,TypeAscription(":",ByNameType(Arrow,TypeName))),")"),
     TypeAscription(":",TypeName),Eq,Identifier),Semi,DefDefinition(def,
-    DefName,ClassParameters("(",Definition,TypeAscription(":",TypeName,Star),")"),
+    DefName,ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName,Splat)),")"),
     TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))
 
 # Implicits and annotations
@@ -91,7 +91,7 @@ def <+>(other: Int): Int = other
 
 ==>
 
-CompilationUnit(DefDefinition(def,DefName(Operator),ClassParameters("(",Definition,TypeAscription(":",TypeName),")"),
+CompilationUnit(DefDefinition(def,DefName(Operator),ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
     TypeAscription(":",TypeName),Eq,Identifier))
 
 # Access modifiers
