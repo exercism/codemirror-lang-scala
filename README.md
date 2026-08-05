@@ -51,7 +51,7 @@ object Shape:
 Measured against the stream mode it replaces, over 1072 files of Scala from
 CodinCod's language-guessing pool: the stream mode carries a highlighting tag on
 **85.76%** of the text in 7 colours, with 43.30% of it in the busiest one. This
-package tags **100.00%** in 11 colours, with 36.17% in the busiest.
+package tags **99.98%** in 11 colours, with 35.71% in the busiest.
 
 Over the same 1072 files, **86.29%** parse with no error node. Over 29546 files
 and 59.84 MiB of cats, zio, the Scala 2 compiler and the Scala 3 compiler,
