@@ -10,6 +10,7 @@ import {
   insertSemi,
   noSemi,
   Operator,
+  OperatorName,
   Splat,
   identifier,
   capitalIdentifier,
@@ -123,6 +124,15 @@ function isIdentifierStart(ch: number) {
 
 function isDigit(ch: number) {
   return ch >= Ch.Digit0 && ch <= Ch.Digit9
+}
+
+// The character the stream stands on. It is a number, but comparing it against
+// one of the codes above narrows it to that code, and nothing tells TypeScript
+// that `advance()` moves it on. So a loop that guarded on one character and
+// then reads the next is read as comparing a constant against a constant.
+// Every such read goes through here, where the type is as wide as the value.
+function code(input: InputStream): number {
+  return input.next
 }
 
 function isSpace(ch: number) {
@@ -404,7 +414,7 @@ export const comments = new ExternalTokenizer((input: InputStream) => {
 
   if (input.peek(1) == Ch.Slash) {
     input.advance(2)
-    while (input.next != Ch.Newline && input.next != Ch.Return && input.next != Ch.EOF) {
+    while (code(input) != Ch.Newline && code(input) != Ch.Return && code(input) != Ch.EOF) {
       input.advance()
     }
     return input.acceptToken(LineComment)
@@ -412,9 +422,9 @@ export const comments = new ExternalTokenizer((input: InputStream) => {
 
   if (input.peek(1) != Ch.Star) return
   input.advance(2)
-  const doc = input.next == Ch.Star && input.peek(1) != Ch.Slash
+  const doc = code(input) == Ch.Star && input.peek(1) != Ch.Slash
   for (let depth = 1; depth > 0; ) {
-    const ch = input.next
+    const ch = code(input)
     if (ch == Ch.EOF) break
     if (ch == Ch.Slash && input.peek(1) == Ch.Star) {
       input.advance(2)
@@ -439,8 +449,13 @@ export const comments = new ExternalTokenizer((input: InputStream) => {
 // tells `=` from `==` and `<` from `<:`. Scala reads an operator to its end for
 // the same reason, and it is why `a <= b` is one comparison rather than a
 // subtype bound followed by an assignment.
+// `?` is here for the type nobody named, `Map[String, ?]`. Scala 2 spelled that
+// `_` and left `?` free for a method, and a few libraries took it. The type is
+// in every Scala 3 file that abstracts over one, and the method is in a handful
+// of them, so the character is punctuation and the grammar takes `?` back as an
+// operator name where one can stand.
 const reservedOperators = new Set([
-  "=", "=>", "<-", "<:", ">:", "<%", "#", "@", ":", "|", "*", "?=>", "⇒", "←"
+  "=", "=>", "<-", "<:", ">:", "<%", "#", "@", ":", "|", "*", "?", "?=>", "⇒", "←"
 ])
 
 // `xs*` passes a sequence where several arguments were wanted, and `Int*`
@@ -484,8 +499,52 @@ export const operators = new ExternalTokenizer((input: InputStream) => {
 
   if (!length || reservedOperators.has(text)) return
   input.advance(length)
-  input.acceptToken(Operator)
+  input.acceptToken(standsAlone(input, length) ? OperatorName : Operator)
 })
+
+/// Whether the operator run is a name rather than an operator: nothing in front
+/// of it that could end an operand, and nothing behind it that could begin one.
+///
+/// An infix operator has something to its left and a prefix operator something
+/// to its right, so a run with neither is neither. In practice it is `???`, the
+/// method Scala's library gives a value nobody has written yet, which stands
+/// where a value stands and is in one Scala file in eight.
+///
+/// Neither side crosses a line. A line ending in an operator carries onto the
+/// next one, `xs ++` and then `ys`, and a run reached at the start of a line has
+/// nothing to its left by this reading whatever stood above it. Both readings
+/// leave the operator an operator, which is what those two want.
+function standsAlone(input: InputStream, length: number) {
+  let before = -1
+  for (let offset = -length - 1; ; offset--) {
+    const ch = input.peek(offset)
+    if (ch != Ch.Space && ch != Ch.Tab) {
+      before = ch
+      break
+    }
+  }
+  if (endsOperand(before)) return false
+
+  for (let offset = 0; ; offset++) {
+    const ch = input.peek(offset)
+    if (ch != Ch.Space && ch != Ch.Tab) return !startsOperand(ch)
+  }
+}
+
+/// The characters a value may end on, which is every name, every literal and
+/// every bracket a value closes with.
+function endsOperand(ch: number) {
+  return isIdentifierChar(ch) || ch == Ch.ParenR || ch == Ch.BracketR ||
+    ch == Ch.BraceR || ch == Ch.Quote || ch == Ch.Backtick
+}
+
+/// The characters a value may begin on. A quote is one of them twice over, for
+/// the string and for the character before it.
+function startsOperand(ch: number) {
+  return isIdentifierStart(ch) || isDigit(ch) || ch == Ch.ParenL ||
+    ch == Ch.BracketL || ch == Ch.BraceL || ch == Ch.Quote ||
+    ch == Ch.Apostrophe || ch == Ch.Backtick || ch == Ch.Underscore
+}
 
 // ── Names ─────────────────────────────────────────────────────────────────────
 
@@ -583,17 +642,28 @@ function softKeyword(input: InputStream, length: number): number | null {
 
   if (wordAt(input, 0, "end")) return closesBlock(input, length) ? EndKeyword : null
 
+  for (const word of parameterModifierWords) {
+    if (wordAt(input, 0, word)) {
+      return modifies(input, length) || namesAParameter(input, length) ? ModifierWord : null
+    }
+  }
+
   for (const word of modifierWords) {
     if (wordAt(input, 0, word)) return modifies(input, length) ? ModifierWord : null
   }
   return null
 }
 
-const modifierWords = ["infix", "inline", "opaque", "open", "transparent"]
+const modifierWords = ["infix", "opaque", "open", "transparent"]
+
+// The two words that may modify a parameter as well as a definition, written
+// `def f(inline x: Int)` and `def f(erased x: String)`. What stands after them
+// there is somebody's parameter name, so the list below cannot decide them.
+const parameterModifierWords = ["erased", "inline"]
 
 const modifiedBy = [
-  "abstract", "case", "class", "def", "enum", "extension", "final", "given",
-  "implicit", "infix", "inline", "lazy", "object", "opaque", "open",
+  "abstract", "case", "class", "def", "enum", "erased", "extension", "final",
+  "given", "implicit", "infix", "inline", "lazy", "object", "opaque", "open",
   "override", "private", "protected", "sealed", "trait", "transparent",
   "type", "val", "var"
 ]
@@ -605,6 +675,18 @@ function modifies(input: InputStream, at: number) {
   if (pos == at) return false
   for (const word of modifiedBy) if (wordAt(input, pos, word)) return true
   return false
+}
+
+/// Whether a parameter stands after the word: a name, and then the colon that
+/// gives it its type. A word standing in front of that is a modifier and
+/// nothing else, since a name of its own would have to be the parameter.
+function namesAParameter(input: InputStream, at: number) {
+  let pos = at
+  while (input.peek(pos) == Ch.Space || input.peek(pos) == Ch.Tab) pos++
+  if (pos == at || !isIdentifierStart(input.peek(pos))) return false
+  while (isIdentifierChar(input.peek(pos))) pos++
+  while (input.peek(pos) == Ch.Space || input.peek(pos) == Ch.Tab) pos++
+  return input.peek(pos) == Ch.Colon && input.peek(pos + 1) != Ch.Colon
 }
 
 /// Whether the `end` at the cursor closes a block: a name or a keyword after

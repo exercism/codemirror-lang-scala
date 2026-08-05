@@ -111,6 +111,7 @@ export const scalaLanguage = LRLanguage.define({
         Identifier: t.variableName,
         BacktickName: t.variableName,
         Operator: t.operator,
+        OperatorName: t.function(t.variableName),
         Star: t.arithmeticOperator,
         Splat: t.operator,
         Variance: t.modifier,

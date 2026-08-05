@@ -204,7 +204,10 @@ DefDefinition {
 
 // A method may be named with symbols, which is how `+` and `::` are written
 // down. Nothing else in the language takes a name of that shape.
-DefName { identifier | capitalIdentifier | BacktickName | Operator | Star | "|" }
+DefName {
+  identifier | capitalIdentifier | BacktickName | Operator | OperatorName |
+  Star | "|" | "?"
+}
 
 ThisDefinition { kw<"this"> }
 
@@ -330,7 +333,14 @@ TypeArguments { "[" (typeArgument (!comma "," typeArgument)*)? "]" }
 
 // Only an argument may be left unsaid, and only an argument may be bounded:
 // `Array[? <: T]` names every array of something under `T`.
-typeArgument { paramType typeBounds? }
+//
+// The star is kind-projector's, `Map[K, *]`, which stands for the parameter a
+// type is being partly applied over. It is a plugin rather than the language,
+// and it is in most of the cats corpus, so an editor that cannot read it cannot
+// read the library people learn the language from.
+typeArgument { TypePlaceholder | paramType typeBounds? }
+
+TypePlaceholder[@name=Wildcard] { Star }
 
 // ── Bodies ────────────────────────────────────────────────────────────────────
 
@@ -472,7 +482,7 @@ infixExpression {
 // A word is an operator too: `1 to 10`, `xs mkString ", "`. Scala calls it an
 // infix method, and a reader wants it coloured like the symbols beside it
 // rather than like a variable.
-infixOperator { Operator | Star | InfixName | "|" | Hash | At }
+infixOperator { Operator | Star | InfixName | "|" | "?" | Hash | At }
 
 InfixName { name }
 
@@ -491,7 +501,7 @@ postfixExpression { simpleExpression }
 
 simpleExpression {
   atom (
-    !deref "." (name | TypeName | kw<"type"> | kw<"this"> | kw<"super"> | Operator | Star) |
+    !deref "." (name | TypeName | kw<"type"> | kw<"this"> | kw<"super"> | Operator | OperatorName | Star) |
     !typeArgs TypeArguments |
     !call ArgumentList |
     !call Wildcard |
@@ -499,9 +509,14 @@ simpleExpression {
   )*
 }
 
+// `???` is the standard library's method for a value nobody has written yet,
+// and it is a method named out of the characters an operator is made of. The
+// tokenizer hands over a name rather than an operator where nothing stands on
+// either side to be operated on, which is what puts one here.
 atom {
   Literal |
   stringLiteral |
+  OperatorName |
   Identifier ~selfType |
   TypeName |
   BacktickName ~name |
@@ -547,7 +562,13 @@ BoundPattern { (Definition ~bind | Wildcard ~bind) At patternNoAlt }
 
 TypedPattern { (Definition ~bind | Wildcard ~bind) ":" patternType }
 
-patternType { infixType Splat? }
+// A pattern's type stops short of a union, because `case _: A | _: B =>` writes
+// the alternatives of a pattern with the character Scala 3 writes a union type
+// with, and the pattern is the reading meant. A union wanted here is bracketed,
+// `case _: (A | B) =>`, which is what Scala itself asks for.
+patternType { patternInfixType Splat? }
+
+patternInfixType { annotatedType (!infix (Operator | kw<"with">) annotatedType)* }
 
 infixPattern { simplePattern (!infix (Operator | Star | InfixName) simplePattern)* }
 
@@ -653,6 +674,7 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 
 @external tokens operators from "./tokens" {
   Operator,
+  OperatorName,
   Splat
 }
 
