@@ -394,9 +394,27 @@ export const layout = new ExternalTokenizer(
         return input.acceptToken(dedent)
       }
       // A written closer standing where the region cannot hold it ends the
-      // region first. Without this a `)` or a `}` below an indented body would
-      // be read as one of its statements.
+      // region first. Without this the `)` of
+      //
+      //     foo(bar, x match
+      //       case 1 => 2)
+      //
+      // would be read as part of the clause's body.
+      //
+      // Only a closer sharing its line with what came before it, because a
+      // closer standing at the head of its own line is already answered above:
+      // one further left than the region ends it, and one level with the region
+      // closes a brace opened inside it. That second case is
+      //
+      //     def loop(x: Int) =
+      //       if (done) {
+      //         ...
+      //       } else {
+      //
+      // where the brace closes the `if` rather than the body the `if` is in,
+      // and ending the region there loses the `else`.
       if (
+        !firstOnLine &&
         (input.next == Ch.ParenR || input.next == Ch.BracketR || input.next == Ch.BraceR) &&
         stack.canShift(dedent)
       ) {
