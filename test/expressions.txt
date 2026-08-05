@@ -118,3 +118,15 @@ val t: Foo.this.bar.type = Foo.this.bar
 CompilationUnit(ValDefinition(val,Definition,Eq,Identifier,Wildcard),
   Semi,ValDefinition(val,TypedPattern(Definition,":",TypeName,".",this,".",Identifier,".",type),
     Eq,TypeName,".",this,".",Identifier))
+
+# A list ending on a comma
+
+val s = Seq(
+  a,
+  b,
+)
+
+==>
+
+CompilationUnit(ValDefinition(val,Definition,Eq,TypeName,
+  ArgumentList("(",Identifier,",",Identifier,",",")")))

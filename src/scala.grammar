@@ -240,14 +240,29 @@ givenSignature {
   TypeParameters (!call ClassParameters)*
 }
 
-// A given names what it provides and then either is it or builds it, and the
-// named form takes a `with` body too: `given ord: Ord[Int] with` and then the
-// methods, indented.
+// A given names what it provides and then either is it or builds it, and either
+// form takes a `with` body: `given ord: Ord[Int] with` and then the methods,
+// indented under it.
+//
+// The type it provides stops short of a compound, because the `with` that opens
+// the body is the same word Scala 2 joins two types with, and the body is the
+// reading meant here. A given of a compound type writes the compound after
+// `new` in its own body, which is what the corpus does anyway.
 givenRest {
-  TypeAscription (kw<"with"> TemplateBody | Eq body)? |
-  type (kw<"with"> TemplateBody | Eq body)? |
+  givenAscription (kw<"with"> TemplateBody | Eq body)? |
+  givenType (kw<"with"> TemplateBody | Eq body)? |
   Eq body
 }
+
+givenAscription[@name=TypeAscription] { ":" givenType }
+
+givenType { givenFunctionType | givenInfixType }
+
+givenFunctionType[@name=FunctionType] {
+  (FunctionTypeParameters | givenInfixType) !arrow (Arrow | ContextArrow) type
+}
+
+givenInfixType { annotatedType (!infix (Operator | "|" | infixTypeName) annotatedType)* }
 
 ExtensionDefinition {
   modifiers ExtensionKeyword TypeParameters? (!call ClassParameters)+ extensionBody
@@ -500,8 +515,17 @@ Generator { CaseKeyword? kw<"val">? pattern LeftArrow expression }
 ForBinding { kw<"val">? pattern Eq expression }
 
 TryExpression {
-  kw<"try"> body (!elseClause kw<"catch"> body)? (!elseClause kw<"finally"> body)?
+  kw<"try"> body (!elseClause kw<"catch"> catchBody)? (!elseClause kw<"finally"> body)?
 }
+
+// Scala 3 writes the one clause a `try` usually has on the line of its `catch`,
+// with no block around it. The body of that clause is one expression rather
+// than the statements a clause in a block may hold: an unbounded body reachable
+// from an expression is what the generator cannot work out, and there is
+// nowhere for a second statement to go on a line already ended.
+catchBody { body | CatchClause }
+
+CatchClause[@name=CaseClause] { CaseKeyword pattern Guard? Arrow expression }
 
 ThrowExpression { kw<"throw"> expression }
 

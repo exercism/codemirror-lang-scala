@@ -91,3 +91,50 @@ CompilationUnit(TypeDefinition(Modifier(ModifierWord),type,Definition,
     TypeAscription(":",TypeName),Eq,Identifier,Star,Literal(IntegerLiteral)),
   Semi,DefDefinition(Modifier(ModifierWord),Modifier(ModifierWord),
     def,DefName,TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))
+
+# The wildcard type, a capture and a kind projector
+
+def f(it: IterableOnce[A]^, g: AnyRef^{it}): Map[K, ?] = ???
+
+==>
+
+CompilationUnit(DefDefinition(def,DefName,ClassParameters("(",
+    ClassParameter(Definition,TypeAscription(":",TypeName,
+        TypeArguments("[",TypeName,"]"),CaptureSet(Capture))),",",
+    ClassParameter(Definition,TypeAscription(":",TypeName,
+        CaptureSet(Capture,"{",QualifiedName(Identifier),"}"))),")"),
+  TypeAscription(":",TypeName,TypeArguments("[",TypeName,",",Wildcard,"]")),
+  Eq,OperatorName))
+
+# A match type
+
+type Elem[X] = X match
+  case String => Char
+
+==>
+
+CompilationUnit(TypeDefinition(type,Definition,TypeParameters("[",Definition,"]"),
+  Eq,MatchType(TypeName,match,IndentedBlock(CaseClause(CaseKeyword,Definition,
+      Arrow,TypeName)))))
+
+# A catch clause on the line of its try
+
+val x = try g() catch case e: Ex => 1
+
+==>
+
+CompilationUnit(ValDefinition(val,Definition,Eq,TryExpression(try,Identifier,
+  ArgumentList("(",")"),catch,CaseClause(CaseKeyword,TypedPattern(Definition,
+      ":",TypeName),Arrow,Literal(IntegerLiteral)))))
+
+# A given with a body
+
+given Ord[Int] with
+  def compare(x: Int) = 0
+
+==>
+
+CompilationUnit(GivenDefinition(given,TypeName,TypeArguments("[",TypeName,"]"),
+  with,TemplateBody(DefDefinition(def,DefName,ClassParameters("(",
+      ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
+    Eq,Literal(IntegerLiteral)))))
