@@ -106,7 +106,7 @@ val anon = new Runnable { def run(): Unit = () }
 ==>
 
 CompilationUnit(ValDefinition(val,Definition,Eq,NewExpression(new,TypeName,ArgumentList("(",Literal(IntegerLiteral),",",Literal(IntegerLiteral),")"))),
-  Semi,ValDefinition(val,Definition,Eq,NewExpression(new,TypeName,RefinementType("{",DefDefinition(def,DefName,ClassParameters("(",")"),TypeAscription(":",TypeName),Eq,UnitLiteral("(",")")),"}"))))
+  Semi,ValDefinition(val,Definition,Eq,NewExpression(new,TypeName,TemplateBody("{",DefDefinition(def,DefName,ClassParameters("(",")"),TypeAscription(":",TypeName),Eq,UnitLiteral("(",")")),"}"))))
 
 # Eta expansion and path-dependent names
 

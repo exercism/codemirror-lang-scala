@@ -293,6 +293,23 @@ const continuingWords = [
   "then", "with", "yield"
 ]
 
+/// Whether the brace of a block stands immediately behind the cursor, with
+/// nothing but a line break between.
+///
+/// A separator goes between two things, and the first statement of a block has
+/// nothing in front of it to be separated from. Inserting one there costs a
+/// node nobody wants, and costs a self type outright: `{` and then a break and
+/// then `self: T =>` shifts the separator before the parser has read far enough
+/// to know a self type follows, and once it has, the self type is out of reach.
+function opensBlock(input: InputStream) {
+  for (let offset = -1; offset > -maxIndentation; offset--) {
+    const ch = input.peek(offset)
+    if (ch == Ch.EOF) return false
+    if (!isSpace(ch)) return ch == Ch.BraceL
+  }
+  return false
+}
+
 /// Whether what stands at the cursor carries the line above it on.
 function continuesLine(input: InputStream) {
   const next = input.next
@@ -390,6 +407,7 @@ export const layout = new ExternalTokenizer(
     if (!context.newline) return
     if (!stack.canShift(insertSemi)) return
     if (continuesLine(input)) return
+    if (opensBlock(input)) return
     input.acceptToken(insertSemi)
   },
   {contextual: true}

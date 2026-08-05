@@ -26,7 +26,7 @@ class Point(val x: Double, val y: Double) {
 ==>
 
 CompilationUnit(ClassDefinition(class,Definition,ClassParameters("(",ClassParameter(val,Definition,TypeAscription(":",TypeName)),",",ClassParameter(val,Definition,TypeAscription(":",TypeName)),")"),
-    TemplateBody("{",Semi,DefDefinition(def,DefName,TypeAscription(":",TypeName),Eq,Identifier,".",Identifier,ArgumentList("(",Identifier,Star,Identifier,Operator,Identifier,Star,Identifier,")")),"}")))
+    TemplateBody("{",DefDefinition(def,DefName,TypeAscription(":",TypeName),Eq,Identifier,".",Identifier,ArgumentList("(",Identifier,Star,Identifier,Operator,Identifier,Star,Identifier,")")),"}")))
 
 # Case class, object, trait
 
@@ -104,3 +104,16 @@ protected def guarded: Int = 1
 CompilationUnit(ClassDefinition(Modifier(AccessModifier(private,AccessQualifier("[",Identifier,"]"))),
     class,Definition),Semi,DefDefinition(Modifier(AccessModifier(protected)),
     def,DefName,TypeAscription(":",TypeName),Eq,Literal(IntegerLiteral)))
+
+# A self type inside a body its parent could have refined
+
+trait E extends T {
+  self: D with C =>
+  def f = 1
+}
+
+==>
+
+CompilationUnit(TraitDefinition(trait,Definition,Extends(extends),TypeName,
+  TemplateBody("{",SelfType(Identifier,TypeAscription(":",TypeName,with,TypeName),
+      Arrow),Semi,DefDefinition(def,DefName,Eq,Literal(IntegerLiteral)),"}")))

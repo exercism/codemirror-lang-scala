@@ -40,6 +40,7 @@
   infix @left,
   ascribe @left,
   matchExpr @left,
+  selfArrow @right,
   arrow @right,
   assign @right,
   elseClause @right,
@@ -68,9 +69,10 @@ statement {
 
 // ── Packages and imports ──────────────────────────────────────────────────────
 
-PackageClause { kw<"package"> QualifiedName (!call TemplateBody)? }
+// Scala 2 annotates a package, which annotates the object standing for it.
+PackageClause { modifiers kw<"package"> QualifiedName (!call TemplateBody)? }
 
-PackageObject { kw<"package"> kw<"object"> Definition templateRest }
+PackageObject { modifiers kw<"package"> kw<"object"> Definition templateRest }
 
 Import { kw<"import"> importExpr (!comma "," importExpr)* }
 
@@ -187,7 +189,7 @@ constructors { constructor (kw<"with"> constructor)* }
 // though it were makes the second argument of `f(new A, b)` unplaceable.
 templateParents { constructor ((kw<"with"> | ",") constructor)* }
 
-constructor { annotationType (!call ArgumentList)* }
+constructor { parentType (!call ArgumentList)* }
 
 ValDefinition { modifiers kw<"val"> patternDefinition }
 
@@ -373,11 +375,25 @@ CaptureSet { Capture (!call "{" (captured (!comma "," captured)*)? "}")? }
 
 captured { QualifiedName | kw<"this"> | Wildcard | Star }
 
-simpleTypeExpr {
-  simpleType (!typeArgs TypeArguments | !deref "." anyName | !deref "." (kw<"type"> | kw<"this">) | !deref Hash anyName | !call RefinementType)*
+simpleTypeExpr { simpleType typeSuffix* (!call RefinementType)? }
+
+// What a class is built out of, and what `new` makes. It is a named type and
+// nothing else, because the brace after it opens the body rather than refining
+// the parent: `trait E extends T {` is `T` and then E's own body, and reading
+// the brace as a refinement on `T` takes the body away and the self type inside
+// it with it. A parent that really is refined is bracketed, `extends (T { ... })`.
+parentType { namedSimpleType typeSuffix* }
+
+typeSuffix {
+  !typeArgs TypeArguments |
+  !deref "." anyName |
+  !deref "." (kw<"type"> | kw<"this">) |
+  !deref Hash anyName
 }
 
-simpleType {
+simpleType { namedSimpleType | RefinementType }
+
+namedSimpleType {
   TypeName |
   Identifier |
   QuestionMark |
@@ -388,7 +404,6 @@ simpleType {
   kw<"this"> |
   kw<"super"> |
   TupleType |
-  RefinementType |
   Quoted
 }
 
@@ -445,7 +460,7 @@ TemplateBody {
 
 // The arrow closing a self type is the parser's, and a function type would
 // take it for its own, so the type named here stops short of one.
-SelfType { (name ~selfType | kw<"this"> ~selfType) selfAscription? Arrow }
+SelfType { (name ~selfType | kw<"this"> ~selfType) selfAscription? !selfArrow Arrow }
 
 selfAscription[@name=TypeAscription] { ":" infixType }
 
