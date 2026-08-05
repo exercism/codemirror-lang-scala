@@ -468,12 +468,14 @@ const reservedOperators = new Set([
 //
 // The character in front matters as much as the one behind. `import a.{*, b}`
 // and `import a.*` are stars with a comma after them that end nothing.
+// The bracket may stand on the next line, which is how an argument list broken
+// over several lines ends, so the line break is skipped along with the spaces.
 function splatsList(input: InputStream) {
   const before = input.peek(-1)
   if (!isIdentifierChar(before) && before != Ch.BracketR && before != Ch.ParenR) return false
   for (let offset = 1; ; offset++) {
     const ch = input.peek(offset)
-    if (ch == Ch.Space || ch == Ch.Tab) continue
+    if (isSpace(ch)) continue
     return ch == Ch.ParenR || ch == Ch.Comma
   }
 }

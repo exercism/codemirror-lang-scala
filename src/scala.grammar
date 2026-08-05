@@ -83,7 +83,7 @@ ImportPath { anyName (!deref "." importSegment)* }
 importSegment { anyName | Wildcard | Star | kw<"given"> | ImportSelectors }
 
 ImportSelectors {
-  "{" (importSelector (!comma "," importSelector)*)? "}"
+  "{" commaSep<importSelector>? "}"
 }
 
 // Scala 2 renames what it imports with an arrow and Scala 3 with a word, and a
@@ -270,7 +270,7 @@ EndName { anyName }
 // ── Parameters ────────────────────────────────────────────────────────────────
 
 TypeParameters {
-  "[" (typeParameter (!comma "," typeParameter)*)? "]"
+  "[" commaSep<typeParameter>? "]"
 }
 
 typeParameter {
@@ -285,7 +285,7 @@ typeBounds { ((SubType | SuperType | ViewBound) type)+ }
 contextBounds { (":" type)+ }
 
 ClassParameters {
-  "(" ((kw<"implicit"> | ckw<"using">) ~mods)? (ClassParameter (!comma "," ClassParameter)*)? ")"
+  "(" ((kw<"implicit"> | ckw<"using">) ~mods)? commaSep<ClassParameter>? ")"
 }
 
 ClassParameter {
@@ -299,7 +299,7 @@ paramType { ByNameType | TypeLambda | type (!call Splat)? | Splat }
 ByNameType { (Arrow | ContextArrow) type }
 
 ArgumentList {
-  "(" ckw<"using">? (argument (!comma "," argument)*)? ")"
+  "(" ckw<"using">? commaSep<argument>? ")"
 }
 
 // `f(xs: _*)` needs no rule of its own: `_` is a type and `*` ends it, so the
@@ -329,7 +329,7 @@ FunctionType {
 }
 
 FunctionTypeParameters {
-  "(" (kw<"implicit"> | ckw<"using">)? (paramType (!comma "," paramType)*)? ")" ~parenType
+  "(" (kw<"implicit"> | ckw<"using">)? commaSep<paramType>? ")" ~parenType
 }
 
 infixType {
@@ -377,14 +377,14 @@ simpleType {
   Quoted
 }
 
-TupleType { "(" (paramType (!comma "," paramType)*)? ")" ~parenType }
+TupleType { "(" commaSep<paramType>? ")" ~parenType }
 
 RefinementType { "{" statements "}" ~newBody }
 
 // Scala 3 spells the type nobody named `?`, where Scala 2 spelled it `_`.
 QuestionMark[@name=Wildcard] { "?" }
 
-TypeArguments { "[" (typeArgument (!comma "," typeArgument)*)? "]" }
+TypeArguments { "[" commaSep<typeArgument>? "]" }
 
 // Only an argument may be left unsaid, and only an argument may be bounded:
 // `Array[? <: T]` names every array of something under `T`.
@@ -403,7 +403,12 @@ TypePlaceholder[@name=Wildcard] { Star }
 // ordinary expression on the same line, or a block whose braces were never
 // written. This rule is the only place `indent` is reachable from, which is
 // what keeps a region from opening in the middle of an argument list.
-body { expression | IndentedBlock }
+body { expression | IndentedBlock | MacroBody }
+
+// Scala 2's macros, `def f[A](x: A): A = macro impl[A]`. The word names the
+// method that runs at compile time and stands nowhere else, so it is extended
+// into rather than reserved, like the words Scala 3 added.
+MacroBody { ckw<"macro"> expression }
 
 // A block holds statements, clauses, or both, because Scala does not decide
 // which it is until it has been read. `{ case x => y }` is a function written
@@ -519,7 +524,7 @@ lambdaHead {
 }
 
 LambdaParameters {
-  "(" (kw<"implicit"> | ckw<"using">)? (LambdaParameter (!comma "," LambdaParameter)*)? ")" ~unit
+  "(" (kw<"implicit"> | ckw<"using">)? commaSep<LambdaParameter>? ")" ~unit
 }
 
 LambdaParameter { (Definition | Wildcard ~bind) TypeAscription? }
@@ -593,7 +598,7 @@ Super { kw<"super"> }
 NewExpression { kw<"new"> (constructors (!call TemplateBody)? | TemplateBody) }
 
 // Also the unit value and every tuple, which Scala writes the same way.
-ParenthesizedExpression { "(" expression (!comma "," expression)* ")" }
+ParenthesizedExpression { "(" commaSep<expression> ")" }
 
 UnitLiteral { "(" ")" ~unit }
 
@@ -665,9 +670,9 @@ patternPath {
   (Identifier | BacktickName ~name) (!deref "." anyName)+
 }
 
-PatternArguments { "(" (pattern (!comma "," pattern)*)? ")" }
+PatternArguments { "(" commaSep<pattern>? ")" }
 
-TuplePattern { "(" (pattern (!comma "," pattern)*)? ")" }
+TuplePattern { "(" commaSep<pattern>? ")" }
 
 // ── Strings ───────────────────────────────────────────────────────────────────
 
@@ -705,6 +710,12 @@ Literal {
   IntegerLiteral | FloatLiteral | CharLiteral |
   @specialize[@name=Boolean]<identifier, "true" | "false">
 }
+
+// A comma-separated list, which may end on one. Scala 2.13 lets a bracket
+// broken over several lines carry a comma after its last item, so that adding
+// another touches one line rather than two, and every build file in the corpus
+// is written that way.
+commaSep<content> { content (!comma "," content)* (!comma ",")? }
 
 kw<word> { @specialize[@name={word}]<identifier, word> }
 
