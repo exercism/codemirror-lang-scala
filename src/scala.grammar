@@ -124,7 +124,10 @@ AccessModifier {
   (kw<"private"> | kw<"protected">) AccessQualifier?
 }
 
-AccessQualifier { "[" (kw<"this"> | anyName) "]" }
+// The bracket belongs to the qualifier rather than to a type standing where a
+// parameter's type stands, because `private[this]` is what a bracket after
+// `private` is every time.
+AccessQualifier { !typeArgs "[" (kw<"this"> | anyName) "]" }
 
 Annotation { At annotationType (!call ArgumentList)* }
 
@@ -212,8 +215,17 @@ DefName {
 ThisDefinition { kw<"this"> }
 
 TypeDefinition {
-  modifiers kw<"type"> Definition TypeParameters? typeBounds? (Eq type)?
+  modifiers kw<"type"> Definition TypeParameters? typeBounds? (Eq typeBody)?
 }
+
+// A match type computes one type from another, `type Elem[X] = X match { case
+// String => Char }`. Its clauses are shaped like a pattern match's and are read
+// by the same rule, so a match written where a type belongs reaches the tree as
+// the clauses it is. Only a type definition takes one, which is where every one
+// in the corpus stands.
+typeBody { MatchType | TypeLambda | type }
+
+MatchType { infixType !matchExpr kw<"match"> (Block | IndentedBlock) }
 
 GivenDefinition {
   modifiers kw<"given"> givenSignature? givenRest
@@ -252,7 +264,8 @@ TypeParameters {
 }
 
 typeParameter {
-  Annotation* Variance? (Definition | Wildcard) TypeParameters? typeBounds? contextBounds?
+  Annotation* Variance? (Definition | Wildcard) CaptureSet? TypeParameters?
+    typeBounds? contextBounds?
 }
 
 Variance { Operator }
@@ -271,7 +284,7 @@ ClassParameter {
 
 // `x: Int*` collects the rest of the arguments. The star is the same token the
 // multiplication operator is, told apart by standing where no operand follows.
-paramType { ByNameType | type (!call Splat)? | Splat }
+paramType { ByNameType | TypeLambda | type (!call Splat)? | Splat }
 
 ByNameType { (Arrow | ContextArrow) type }
 
@@ -290,6 +303,17 @@ TypeAscription { ":" paramType }
 
 type { FunctionType | infixType }
 
+// `[X] =>> F[X]` is a type waiting for its argument, and `[X] => F[X] => G[X]`
+// is a function that takes a type. They are told apart by their arrow and are
+// otherwise the same shape, so they are read as one and the arrow says which
+// was written.
+//
+// It is reached from a parameter's type, an argument and the right of a type
+// definition, which is everywhere one is written, rather than from `type`
+// itself. A given's name is followed by its own type parameters, and a bracket
+// that could open either leaves the name with nothing to be the name of.
+TypeLambda { TypeParameters !arrow (TypeLambdaArrow | Arrow) type }
+
 FunctionType {
   (FunctionTypeParameters | infixType) !arrow (Arrow | ContextArrow) type
 }
@@ -302,7 +326,15 @@ infixType {
   annotatedType (!infix (Operator | "|" | kw<"with">) annotatedType)*
 }
 
-annotatedType { simpleTypeExpr (!infix Annotation)* }
+annotatedType { simpleTypeExpr CaptureSet? (!infix Annotation)* }
+
+// Capture checking, which dotty's own library is written in. `IterableOnce[A]^`
+// is a type that captures something, and `AnyRef^{ll}` names what. The caret
+// stands against the type it closes, which is what tells it from the method a
+// library spells the same way and writes with a space on either side.
+CaptureSet { Capture (!call "{" (captured (!comma "," captured)*)? "}")? }
+
+captured { QualifiedName | kw<"this"> | Wildcard | Star }
 
 simpleTypeExpr {
   simpleType (!typeArgs TypeArguments | !deref "." anyName | !deref "." (kw<"type"> | kw<"this">) | !deref Hash anyName | !call RefinementType)*
@@ -673,6 +705,7 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 }
 
 @external tokens operators from "./tokens" {
+  Capture,
   Operator,
   OperatorName,
   Splat
@@ -729,6 +762,7 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 
   Arrow { "=>" | "⇒" }
   ContextArrow { "?=>" }
+  TypeLambdaArrow { "=>>" }
   LeftArrow { "<-" | "←" }
   SubType { "<:" }
   SuperType { ">:" }
@@ -741,7 +775,7 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
   "," ";" ":" "." "|"
 
   @precedence { FloatLiteral, IntegerLiteral, "." }
-  @precedence { ContextArrow, Arrow, Eq }
+  @precedence { ContextArrow, TypeLambdaArrow, Arrow, Eq }
   @precedence { SubType, ViewBound, LeftArrow }
 }
 

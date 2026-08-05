@@ -9,6 +9,7 @@ import {
   dedent,
   insertSemi,
   noSemi,
+  Capture,
   Operator,
   OperatorName,
   Splat,
@@ -455,7 +456,8 @@ export const comments = new ExternalTokenizer((input: InputStream) => {
 // of them, so the character is punctuation and the grammar takes `?` back as an
 // operator name where one can stand.
 const reservedOperators = new Set([
-  "=", "=>", "<-", "<:", ">:", "<%", "#", "@", ":", "|", "*", "?", "?=>", "⇒", "←"
+  "=", "=>", "=>>", "<-", "<:", ">:", "<%", "#", "@", ":", "|", "*", "?", "?=>",
+  "⇒", "←"
 ])
 
 // `xs*` passes a sequence where several arguments were wanted, and `Int*`
@@ -476,10 +478,31 @@ function splatsList(input: InputStream) {
   }
 }
 
+// `IterableOnce[A]^` is a type carrying what it captures, and `AnyRef^{ll}` one
+// carrying which. The caret is an ordinary operator name as well, and a library
+// that spells exclusive-or with it writes `a ^ b`, so the two are told apart by
+// what stands on either side: a capture closes a type it touches, and what
+// follows it is either the brace of its own set or something no value could
+// begin with.
+function capturesReferences(input: InputStream) {
+  const before = input.peek(-1)
+  if (!isIdentifierChar(before) && before != Ch.BracketR && before != Ch.ParenR) return false
+  if (input.peek(1) == Ch.BraceL) return true
+  for (let offset = 1; ; offset++) {
+    const ch = input.peek(offset)
+    if (ch != Ch.Space && ch != Ch.Tab) return !startsOperand(ch)
+  }
+}
+
 export const operators = new ExternalTokenizer((input: InputStream) => {
   if (input.next == Ch.Star && splatsList(input)) {
     input.advance()
     return input.acceptToken(Splat)
+  }
+
+  if (input.next == Ch.Caret && capturesReferences(input)) {
+    input.advance()
+    return input.acceptToken(Capture)
   }
 
   if (!isOperatorChar(input.next)) return
