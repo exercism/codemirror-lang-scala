@@ -407,7 +407,7 @@ enumerators {
 
 enumerator { Semi | Generator | ForBinding | Guard }
 
-Generator { CaseKeyword? pattern LeftArrow expression }
+Generator { CaseKeyword? kw<"val">? pattern LeftArrow expression }
 
 ForBinding { (kw<"val"> | ckw<"inline">)? pattern Eq expression }
 
@@ -473,7 +473,7 @@ postfixExpression { simpleExpression }
 
 simpleExpression {
   atom (
-    !deref "." (name | TypeName | kw<"type"> | kw<"this"> | kw<"super">) |
+    !deref "." (name | TypeName | kw<"type"> | kw<"this"> | kw<"super"> | Operator | Star) |
     !typeArgs TypeArguments |
     !call ArgumentList |
     !call Wildcard |
@@ -535,6 +535,7 @@ infixPattern { simplePattern (!infix (Operator | Star | InfixName) simplePattern
 
 simplePattern {
   ConstructorPattern |
+  SignedLiteral |
   Literal |
   stringLiteral |
   SymbolLiteral |
@@ -542,7 +543,6 @@ simplePattern {
   Wildcard ~bind |
   kw<"this"> |
   kw<"null"> |
-  TypeName ~name |
   Definition ~bind |
   TuplePattern |
   Quoted
@@ -550,11 +550,16 @@ simplePattern {
 
 SeqWildcard { Wildcard !call Star }
 
+SignedLiteral { Operator Literal }
+
 ConstructorPattern {
-  patternPath (!typeArgs TypeArguments)? PatternArguments
+  patternPath (!typeArgs TypeArguments)? ~patArgs PatternArguments?
 }
 
-patternPath { (TypeName ~name | Identifier | BacktickName ~name) (!deref "." name)* }
+patternPath {
+  TypeName ~name (!deref "." anyName)* |
+  (Identifier | BacktickName ~name) (!deref "." anyName)+
+}
 
 PatternArguments { "(" (pattern (!comma "," pattern)*)? ")" }
 
@@ -668,6 +673,7 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 
   FloatLiteral {
     $[0-9] $[0-9_]* "." $[0-9] $[0-9_]* ($[eE] $[+\-]? $[0-9]+)? $[fFdD]? |
+    "." $[0-9] $[0-9_]* ($[eE] $[+\-]? $[0-9]+)? $[fFdD]? |
     $[0-9] $[0-9_]* $[eE] $[+\-]? $[0-9]+ $[fFdD]? |
     $[0-9] $[0-9_]* $[fFdD]
   }
