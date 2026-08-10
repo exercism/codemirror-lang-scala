@@ -543,9 +543,17 @@ DoWhileExpression {
   kw<"do"> body Semi? kw<"while"> ParenthesizedExpression
 }
 
+// Scala 2 writes a loop's body straight after its generators and Scala 3 puts
+// `do` in front of it, the same word Scala 2 opens a do-while with. Told apart
+// in the tokenizer, which is asked whether a loop is waiting for one: left to
+// the parser the word opens a do-while that then eats the rest of the block
+// looking for a `while` to close it, and that was a fifth of what failed in the
+// dotty compiler.
 ForExpression {
-  kw<"for"> enumerators (kw<"yield">? body)
+  kw<"for"> enumerators ((kw<"yield"> | LoopDo)? body)
 }
+
+LoopDo[@name=do] { forDo }
 
 // The bare form holds one generator, which is how `for x <- xs yield f(x)` is
 // written. Where there are several, Scala 2 brackets them and Scala 3 indents
@@ -821,6 +829,10 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 
 @external tokens conditions from "./tokens" {
   bracketedCondition
+}
+
+@external tokens loops from "./tokens" {
+  forDo
 }
 
 @external tokens comments from "./tokens" {

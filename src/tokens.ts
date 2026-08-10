@@ -10,6 +10,7 @@ import {
   insertSemi,
   noSemi,
   bracketedCondition,
+  forDo,
   Comma,
   Capture,
   Operator,
@@ -86,6 +87,7 @@ const enum Ch {
   Underscore = 95,
   Backtick = 96,
   LowerA = 97,
+  LowerD = 100,
   LowerU = 117,
   LowerZ = 122,
   BraceL = 123,
@@ -573,6 +575,16 @@ function endOfComment(input: InputStream, at: number) {
   }
   return pos
 }
+
+/// The `do` that opens the body of a for-loop, told from the `do` that opens a
+/// do-while by asking the parser whether a loop is waiting for one. Only a
+/// loop that has read its generators can take this token, and nothing else in
+/// the language can.
+export const loops = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (input.next != Ch.LowerD || !wordAt(input, 0, "do") || !stack.canShift(forDo)) return
+  input.advance(2)
+  input.acceptToken(forDo)
+})
 
 // ── Comments ──────────────────────────────────────────────────────────────────
 
