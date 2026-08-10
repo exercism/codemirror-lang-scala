@@ -516,6 +516,7 @@ expression {
   Lambda |
   Assignment |
   MatchExpression |
+  ColonArgument |
   Ascription |
   infixExpression
 }
@@ -614,6 +615,20 @@ LambdaParameter { (Definition | Wildcard ~bind) TypeAscription? }
 Assignment { infixExpression !assign Eq body }
 
 MatchExpression { infixExpression !matchExpr kw<"match"> (Block | IndentedBlock) }
+
+// Scala 3 writes an argument with no brackets around it by ending the line on a
+// colon and putting the argument under it:
+//
+//     elems.exists: elem =>
+//       elem.core match
+//         case GlobalAny => true
+//
+// The colon is the character an ascription is written with, and the tokenizer
+// tells the two apart by asking whether the line ends there. What follows is
+// `body`, the same rule that stands to the right of an `=`, because it is the
+// same thing: a block whose braces were never written, or a function over it
+// whose parameters were written on the line above.
+ColonArgument { infixExpression !matchExpr colonArgument body }
 
 Ascription { infixExpression !ascribe ":" (paramType | Annotation+) }
 
@@ -833,6 +848,10 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 
 @external tokens loops from "./tokens" {
   forDo
+}
+
+@external tokens colonArguments from "./tokens" {
+  colonArgument
 }
 
 @external tokens comments from "./tokens" {

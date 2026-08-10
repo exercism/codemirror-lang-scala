@@ -10,6 +10,7 @@ import {
   insertSemi,
   noSemi,
   bracketedCondition,
+  colonArgument,
   forDo,
   Comma,
   Capture,
@@ -585,6 +586,46 @@ export const loops = new ExternalTokenizer((input: InputStream, stack: Stack) =>
   input.advance(2)
   input.acceptToken(forDo)
 })
+
+/// The colon that carries an argument, told from the colon that ascribes a type
+/// by whether the line ends after it. Scala 3 writes
+///
+///     xs.map: x =>
+///       f(x)
+///
+/// where Scala 2 wrote brackets, and the dotty compiler is written in it from
+/// end to end.
+///
+/// The colon has to be the last thing on its line. Scala also lets a function's
+/// parameters stand between it and the end, `xs.map: x =>`, and that form is
+/// deliberately left out: it is spelled the same way as the self type of a
+/// template body, `trait E { self: T => ... }`, and reading one as the other
+/// costs more than the form is worth.
+///
+/// The parser is asked first, and an argument is reachable only from an
+/// expression, so the colon of `class Foo:` never arrives here at all.
+export const colonArguments = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (input.next != Ch.Colon || isOperatorChar(input.peek(1))) return
+  if (!stack.canShift(colonArgument)) return
+  if (!closesOnArgument(input)) return
+  input.advance()
+  input.acceptToken(colonArgument)
+})
+
+/// Whether the line ends after the colon at the cursor.
+function closesOnArgument(input: InputStream) {
+  for (let pos = 1; pos < maxCondition; pos++) {
+    const ch = input.peek(pos)
+    if (ch == Ch.EOF || ch == Ch.Newline || ch == Ch.Return) return true
+    if (ch == Ch.Slash && startsComment(input, pos)) {
+      if (input.peek(pos + 1) == Ch.Slash) return true
+      pos = endOfComment(input, pos) - 1
+      continue
+    }
+    if (!isSpace(ch)) return false
+  }
+  return false
+}
 
 // ── Comments ──────────────────────────────────────────────────────────────────
 
