@@ -34,6 +34,7 @@
 
 @precedence {
   prefix,
+  constrMods @right,
   deref @left,
   typeArgs @left,
   call @left,
@@ -74,15 +75,21 @@ PackageClause { modifiers kw<"package"> QualifiedName (!call TemplateBody)? }
 
 PackageObject { modifiers kw<"package"> kw<"object"> Definition templateRest }
 
-Import { kw<"import"> importExpr (!comma "," importExpr)* }
+Import { kw<"import"> importExpr (!comma Comma importExpr)* }
 
-Export { ckw<"export"> importExpr (!comma "," importExpr)* }
+Export { ckw<"export"> importExpr (!comma Comma importExpr)* }
 
 importExpr { ImportPath }
 
 ImportPath { anyName (!deref "." importSegment)* }
 
-importSegment { anyName | Wildcard | Star | kw<"given"> | ImportSelectors }
+importSegment { anyName | operatorName | Wildcard | Star | kw<"given"> | ImportSelectors }
+
+// A method named out of the characters an operator is made of is imported by
+// that name: `import cats.{Applicative, ~>}`, and `~>` is in one cats file in
+// three. It reaches here as an operator or as a name standing alone, depending
+// on what the line put on either side of it.
+operatorName[@name=Identifier] { Operator | OperatorName }
 
 ImportSelectors {
   "{" commaSep<importSelector>? "}"
@@ -94,6 +101,7 @@ importSelector {
   kw<"given"> type? |
   Wildcard |
   Star |
+  operatorName |
   anyName ((Arrow | ckw<"as">) (anyName | Wildcard))?
 }
 
@@ -138,8 +146,19 @@ Annotation { At annotationType (!call ArgumentList)* }
 annotationType { simpleTypeExpr }
 
 ClassDefinition {
-  modifiers CaseModifier? kw<"class"> Definition TypeParameters? ~classTail AccessModifier? (!call ClassParameters)* templateRest
+  modifiers CaseModifier? kw<"class"> Definition TypeParameters? ~classTail constructorModifiers (!call ClassParameters)* templateRest
 }
+
+// What may stand between a class's name and the parameters of its constructor,
+// which is where dependency injection puts its mark: `class Api @Inject() (val
+// cache: Cache)`. The annotation takes one argument list rather than every one
+// it can reach, so the list after it is the constructor's; a class annotated
+// with a bare word writes an access modifier after it in every case the corpus
+// holds, `class Inner @publicInBinary private (name: String)`, which settles
+// the same question the other way.
+constructorModifiers { (!constrMods ConstructorAnnotation)* (!constrMods AccessModifier)? }
+
+ConstructorAnnotation[@name=Annotation] { At annotationType (!call ArgumentList)? }
 
 ObjectDefinition {
   modifiers CaseModifier? kw<"object"> Definition templateRest
@@ -157,7 +176,7 @@ EnumDefinition {
 // from a pattern's `case` by standing where a definition stands rather than
 // inside a block of clauses.
 EnumCase {
-  modifiers CaseKeyword Definition (!comma "," Definition)*
+  modifiers CaseKeyword Definition (!comma Comma Definition)*
     TypeParameters? (!call ClassParameters)* (Extends templateParents)?
 }
 
@@ -177,7 +196,7 @@ EnumBody {
 
 enumStatements { (Semi | statement | EnumCase)* }
 
-Derives { ckw<"derives"> QualifiedName (!comma "," QualifiedName)* }
+Derives { ckw<"derives"> QualifiedName (!comma Comma QualifiedName)* }
 
 Extends { kw<"extends"> | kw<"with"> }
 
@@ -187,7 +206,7 @@ constructors { constructor (kw<"with"> constructor)* }
 // writes a comma. Both are read here, since a file is free to mix them. Only a
 // class header may use the comma; `new A, B` was never Scala, and reading it as
 // though it were makes the second argument of `f(new A, b)` unplaceable.
-templateParents { constructor ((kw<"with"> | ",") constructor)* }
+templateParents { constructor ((kw<"with"> | Comma) constructor)* }
 
 constructor { parentType (!call ArgumentList)* }
 
@@ -199,7 +218,7 @@ VarDefinition { modifiers kw<"var"> patternDefinition }
 // body at all. One rule for all three, because the difference is not visible
 // until the line has been read to its end.
 patternDefinition {
-  binding (!comma "," binding)* TypeAscription? (Eq body)?
+  binding (!comma Comma binding)* TypeAscription? (Eq body)?
 }
 
 binding { Definition ~bind | pattern }
@@ -251,10 +270,12 @@ givenSignature {
 // reading meant here. A given of a compound type writes the compound after
 // `new` in its own body, which is what the corpus does anyway.
 givenRest {
-  givenAscription (kw<"with"> TemplateBody | Eq body)? |
-  givenType (kw<"with"> TemplateBody | Eq body)? |
+  givenAscription (kw<"with"> givenBody | Eq body)? |
+  givenType (kw<"with"> givenBody | Eq body)? |
   Eq body
 }
+
+givenBody { TemplateBody | IndentedTemplateBody }
 
 givenAscription[@name=TypeAscription] { ":" givenType }
 
@@ -271,7 +292,7 @@ ExtensionDefinition {
 }
 
 // One method written on the same line, or a body holding several.
-extensionBody { TemplateBody | DefDefinition }
+extensionBody { TemplateBody | IndentedTemplateBody | DefDefinition }
 
 // `end` closes a block somebody chose not to brace. The word is an ordinary
 // name everywhere else in the language, so it is extended into rather than
@@ -371,7 +392,7 @@ annotatedType { simpleTypeExpr CaptureSet? (!infix Annotation)* }
 // is a type that captures something, and `AnyRef^{ll}` names what. The caret
 // stands against the type it closes, which is what tells it from the method a
 // library spells the same way and writes with a space on either side.
-CaptureSet { Capture (!call "{" (captured (!comma "," captured)*)? "}")? }
+CaptureSet { Capture (!call "{" (captured (!comma Comma captured)*)? "}")? }
 
 captured { QualifiedName | kw<"this"> | Wildcard | Star }
 
@@ -451,12 +472,18 @@ IndentedBlock { indent blockItems dedent }
 Block { "{" blockItems "}" }
 
 // A template body opens on a brace, or on the colon Scala 3 puts at the end of
-// the line, or on nothing at all where a `with` or an `extension` came first.
+// the line.
 TemplateBody {
   "{" SelfType? statements "}" ~newBody |
-  ":" indent SelfType? statements dedent |
-  indent SelfType? statements dedent
+  ":" indent SelfType? statements dedent
 }
+
+// A body opened by nothing but the line under it, which is what `with` and
+// `extension` leave behind them. It is deliberately out of reach of everything
+// else, `new` above all: `new It[A](x)` standing at the end of a clause would
+// otherwise open a body and swallow the clause after it, which is what most of
+// a `case` failing inside a `match` turned out to be.
+IndentedTemplateBody[@name=TemplateBody] { indent SelfType? statements dedent }
 
 // The arrow closing a self type is the parser's, and a function type would
 // take it for its own, so the type named here stops short of one.
@@ -497,11 +524,19 @@ IfExpression {
   kw<"if"> condition body (!elseClause kw<"else"> body)?
 }
 
-// Scala 2 brackets the condition, Scala 3 closes it with `then`.
-condition { ParenthesizedExpression ~cond | expression ~cond ckw<"then"> }
+// Scala 2 brackets the condition, Scala 3 closes it with a word. Which was
+// written is settled by `bracketedCondition`, a token of no width the tokenizer
+// puts in front of a bracket that is the whole condition.
+//
+// Left to the parser both readings survive the bracket, because `(c) { ... }`
+// is a call carrying a block, and nothing says which was meant until the `else`
+// after the block. Two stacks each carrying a block is what Lezer prunes once a
+// file runs long, and the one it drops is sometimes the one that was right: a
+// third of the files failing here failed on a `} else {` a hundred lines in.
+condition { bracketedCondition ParenthesizedExpression | expression ckw<"then"> }
 
 WhileExpression {
-  kw<"while"> (ParenthesizedExpression ~cond | expression ~cond kw<"do">) body
+  kw<"while"> (bracketedCondition ParenthesizedExpression | expression kw<"do">) body
 }
 
 DoWhileExpression {
@@ -701,8 +736,14 @@ ConstructorPattern {
 // here only with its arguments written after it, which is what keeps
 // `case some =>` the binding it is.
 ExtractorPattern {
-  (Identifier | BacktickName ~name) (!typeArgs TypeArguments)? PatternArguments
+  (Identifier | BacktickName ~name | OperatorExtractor) (!typeArgs TypeArguments)? PatternArguments
 }
+
+// An extractor named out of the characters an operator is made of, which is how
+// scalaz spells the two sides of a disjunction: `case -\/(a) =>` and
+// `case \/-(b) =>`. Nothing but the bracket after it tells it from the sign in
+// front of a number, and a number is what stands there in every other case.
+OperatorExtractor[@name=Identifier] { Operator }
 
 patternPath {
   TypeName ~name (!deref "." anyName)* |
@@ -754,7 +795,7 @@ Literal {
 // broken over several lines carry a comma after its last item, so that adding
 // another touches one line rather than two, and every build file in the corpus
 // is written that way.
-commaSep<content> { content (!comma "," content)* (!comma ",")? }
+commaSep<content> { content (!comma Comma content)* (!comma Comma)? }
 
 kw<word> { @specialize[@name={word}]<identifier, word> }
 
@@ -776,6 +817,10 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
 
 @external tokens noSemicolon from "./tokens" {
   noSemi
+}
+
+@external tokens conditions from "./tokens" {
+  bracketedCondition
 }
 
 @external tokens comments from "./tokens" {
@@ -859,7 +904,9 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
   At { "@" }
 
   "(" ")" "[" "]" "{" "}"
-  "," ";" ":" "." "|"
+  Comma[@export, @name=","] { "," }
+
+  ";" ":" "." "|"
 
   @precedence { FloatLiteral, IntegerLiteral, "." }
   @precedence { ContextArrow, TypeLambdaArrow, Arrow, Eq }

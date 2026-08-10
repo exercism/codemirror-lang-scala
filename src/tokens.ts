@@ -9,6 +9,8 @@ import {
   dedent,
   insertSemi,
   noSemi,
+  bracketedCondition,
+  Comma,
   Capture,
   Operator,
   OperatorName,
@@ -420,6 +422,22 @@ export const layout = new ExternalTokenizer(
       ) {
         return input.acceptToken(dedent)
       }
+      // A comma ends a region for the same reason, once the region is the only
+      // thing standing between it and the list it belongs to. An argument
+      // written over two lines opens one on the second of them,
+      //
+      //     new Properties(
+      //       nonZeroBase =
+      //         Some(laws(A)),
+      //       parent = Some(group)
+      //     )
+      //
+      // and the comma after the value is all that says the region is over. It
+      // has to be a comma the parser cannot already use, or `case Red, Green`
+      // inside an enum ends the enum's body on its first line.
+      if (!firstOnLine && input.next == Ch.Comma && stack.canShift(dedent) && !stack.canShift(Comma)) {
+        return input.acceptToken(dedent)
+      }
     }
 
     if (!context.newline) return
@@ -438,6 +456,123 @@ export const noSemicolon = new ExternalTokenizer((input: InputStream, stack: Sta
   if (input.next == Ch.BraceR || input.next == Ch.Semicolon || input.next == Ch.EOF) return
   if (!(stack.context as Context).newline) input.acceptToken(noSemi)
 }, {contextual: true})
+
+// ── Conditions ────────────────────────────────────────────────────────────────
+
+// How far a condition is read to find its own closing bracket. A condition
+// longer than this is one nobody wrote by hand, and is read as Scala 2's, which
+// is what a bracketed condition is nine times in ten.
+const maxCondition = 2000
+
+/// Which of the two conditions was written, answered in front of the bracket
+/// that opens it. Scala 2 writes `if (x) ...` and Scala 3 `if x then ...`, and
+/// a bracket may open either, since `(x)` is an expression like any other.
+///
+/// The parser cannot settle it where it stands. `(x) { ... }` is a call
+/// carrying a block, so the Scala 3 reading survives the whole block after the
+/// condition and dies on the `else`, by which time both stacks have a block in
+/// them and Lezer has thrown one of them away. Read to the bracket's own end
+/// instead, which is a few tokens off, and the question is answered before
+/// either stack is built.
+export const conditions = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (input.next != Ch.ParenL || !stack.canShift(bracketedCondition)) return
+  if (!closedByWord(input, opensWhile(input) ? "do" : "then")) {
+    input.acceptToken(bracketedCondition)
+  }
+})
+
+/// Whether the word behind the cursor is `while`, whose Scala 3 condition ends
+/// on `do` where an `if`'s ends on `then`.
+function opensWhile(input: InputStream) {
+  let offset = -1
+  while (input.peek(offset) == Ch.Space || input.peek(offset) == Ch.Tab) offset--
+  const word = "while"
+  for (let i = 0; i < word.length; i++) {
+    if (input.peek(offset - i) != word.charCodeAt(word.length - 1 - i)) return false
+  }
+  return !isIdentifierChar(input.peek(offset - word.length))
+}
+
+/// Whether the word closing a Scala 3 condition stands after the bracket the
+/// cursor is on. Strings and comments are stepped over, because a bracket
+/// written inside one closes nothing.
+function closedByWord(input: InputStream, word: string) {
+  let depth = 0
+  let pos = 0
+  for (; pos < maxCondition; pos++) {
+    const ch = input.peek(pos)
+    if (ch == Ch.EOF) return false
+    if (ch == Ch.Quote) {
+      pos = endOfString(input, pos) - 1
+      continue
+    }
+    if (ch == Ch.Slash && startsComment(input, pos)) {
+      pos = endOfComment(input, pos) - 1
+      continue
+    }
+    if (ch == Ch.ParenL || ch == Ch.BracketL || ch == Ch.BraceL) depth++
+    else if (ch == Ch.ParenR || ch == Ch.BracketR || ch == Ch.BraceR) {
+      if (--depth == 0) break
+    }
+  }
+  if (depth != 0) return false
+
+  pos++
+  for (;;) {
+    const ch = input.peek(pos)
+    if (isSpace(ch)) pos++
+    else if (ch == Ch.Slash && startsComment(input, pos)) pos = endOfComment(input, pos)
+    else break
+  }
+  return wordAt(input, pos, word)
+}
+
+/// The offset just past the string beginning at `at`, whichever of the two
+/// kinds it is.
+function endOfString(input: InputStream, at: number) {
+  if (input.peek(at + 1) == Ch.Quote && input.peek(at + 2) == Ch.Quote) {
+    let pos = at + 3
+    for (; pos < at + maxCondition; pos++) {
+      const ch = input.peek(pos)
+      if (ch == Ch.EOF) return pos
+      if (ch == Ch.Quote && input.peek(pos + 1) == Ch.Quote && input.peek(pos + 2) == Ch.Quote) {
+        return pos + 3
+      }
+    }
+    return pos
+  }
+  let pos = at + 1
+  for (; pos < at + maxCondition; pos++) {
+    const ch = input.peek(pos)
+    if (ch == Ch.EOF || ch == Ch.Newline || ch == Ch.Quote) return pos + 1
+    if (ch == Ch.Backslash) pos++
+  }
+  return pos
+}
+
+/// The offset just past the comment beginning at `at`.
+function endOfComment(input: InputStream, at: number) {
+  if (input.peek(at + 1) == Ch.Slash) {
+    let pos = at + 2
+    while (input.peek(pos) != Ch.Newline && input.peek(pos) != Ch.EOF) pos++
+    return pos
+  }
+  let pos = at + 2
+  for (let depth = 1; depth > 0; ) {
+    const ch = input.peek(pos)
+    if (ch == Ch.EOF) break
+    if (ch == Ch.Slash && input.peek(pos + 1) == Ch.Star) {
+      pos += 2
+      depth++
+    } else if (ch == Ch.Star && input.peek(pos + 1) == Ch.Slash) {
+      pos += 2
+      depth--
+    } else {
+      pos++
+    }
+  }
+  return pos
+}
 
 // ── Comments ──────────────────────────────────────────────────────────────────
 
@@ -604,7 +739,8 @@ function endsOperand(ch: number) {
 function startsOperand(ch: number) {
   return isIdentifierStart(ch) || isDigit(ch) || ch == Ch.ParenL ||
     ch == Ch.BracketL || ch == Ch.BraceL || ch == Ch.Quote ||
-    ch == Ch.Apostrophe || ch == Ch.Backtick || ch == Ch.Underscore
+    ch == Ch.Apostrophe || ch == Ch.Backtick || ch == Ch.Underscore ||
+    ch == Ch.Dollar
 }
 
 // ── Names ─────────────────────────────────────────────────────────────────────
@@ -631,7 +767,7 @@ export const names = new ExternalTokenizer((input: InputStream) => {
     return input.acceptToken(BacktickName)
   }
 
-  if (!isIdentifierStart(input.next)) return
+  if (!isIdentifierStart(input.next) && !namesItself(input)) return
   const upper = input.next >= Ch.UpperA && input.next <= Ch.UpperZ
 
   let length = 0
@@ -674,6 +810,22 @@ export const names = new ExternalTokenizer((input: InputStream) => {
   input.advance(length)
   input.acceptToken(upper ? capitalIdentifier : identifier)
 })
+
+/// Whether the `$` at the cursor is a method somebody named rather than the
+/// opening of a splice. Spark's is the one people meet: `$"id"` is a column and
+/// `$(param)` reads one, and between them they are in a third of the files of
+/// Spark that this grammar could not read.
+///
+/// A splice is `${` or `$name`, and both are read before this by `quotes`. So
+/// the question here is only whether anything follows the character that a
+/// splice could have taken, and where nothing does, the `$` is the whole name.
+function namesItself(input: InputStream) {
+  return (
+    input.next == Ch.Dollar &&
+    input.peek(1) != Ch.BraceL &&
+    !isIdentifierStart(input.peek(1))
+  )
+}
 
 // The words Scala 3 added without reserving them. Every one of them is also
 // somebody's variable: `end` is a loop bound 1928 times in the corpus this was
@@ -786,7 +938,14 @@ export const quotes = new ExternalTokenizer((input: InputStream) => {
 
   if (input.next != Ch.Apostrophe) return
 
-  if (input.peek(1) == Ch.BraceL || input.peek(1) == Ch.BracketL) {
+  // `'['` is the character, and `'[T]` is a type held for a macro. The first
+  // has the closing apostrophe two characters along and the second does not,
+  // which is the whole of the difference and has to be asked first: read the
+  // other way round, every `'['` and `'{'` in the corpus opens a macro that
+  // never closes.
+  const closes = input.peek(2) == Ch.Apostrophe
+
+  if (!closes && (input.peek(1) == Ch.BraceL || input.peek(1) == Ch.BracketL)) {
     input.advance()
     return input.acceptToken(Quote)
   }
