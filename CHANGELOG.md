@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.3.0 (2026-08-16)
+
+Over 44185 files of cats, fs2, http4s, pekko, Play, scalatest, scalaz, Spark,
+tapir, zio and both compilers, 85.51% of files parsed with no error node before
+this release and 91.34% do now. Play goes 68.17% to 91.24%, Spark 76.29% to
+94.90%, http4s 86.68% to 95.10%, pekko 88.88% to 98.84% and fs2 92.31% to
+98.90%.
+
+The largest of these was not a missing rule. `if (c)` and `if c then` both open
+on a bracket, and `(c) { ... }` is a call carrying a block, so both readings of
+a Scala 2 `if` survived the whole block after the condition and died on the
+`else`. Lezer carries twelve stacks and prunes on a score once two of them run
+long, and the one it dropped was often the one that was right. One failing file
+in ten failed on a `} else {` a hundred lines in. The tokenizer now reads to
+the bracket's own end and hands the parser a token saying which dialect wrote
+it, so the question is settled in front of the condition.
+
+Read now, and not before:
+
+* A class's constructor modifiers, `class Api @Inject() (val cache: Cache)`.
+  The annotation took every bracket it could reach, so the constructor's
+  parameters became its arguments and the `val` in them had nowhere to stand.
+* `$` as the name it is. `$"id"` is a column in Spark and `$(param)` reads one,
+  and between them they were in a third of the Spark files that failed.
+* `for x <- xs do f(x)`, Scala 3's loop, written with the word Scala 2 opens a
+  do-while with. The word started a do-while that then ate the rest of the
+  block looking for a `while` to close it.
+* The argument Scala 3 writes without brackets: a line ending on a colon, and
+  the block under it. The form that puts a function's parameters between the
+  colon and the end of the line is not read, because it is spelled the same way
+  as a template body's self type.
+* An operator imported by name, `import cats.{Applicative, ~>}`.
+* `'['`, which is the character and not the opening of a macro.
+* An operator-named extractor, `case -\/(a) =>`, which is how scalaz writes the
+  two sides of a disjunction.
+* A comma ending the indentation region an argument opened over two lines,
+  `parent =` and the value under it.
+
+`new It[A](x)` no longer opens a body of its own. A template body may be opened
+by a brace or by a colon; the form opened by nothing but the line under it is
+now reachable only from `with` and `extension`, which are the two places Scala
+writes it. Standing at the end of a clause, a `new` was opening one and
+swallowing the clause after it.
+
 ## 0.2.1 (2026-08-06)
 
 The repository link, which npm renders as a link and a browser cannot follow
