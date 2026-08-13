@@ -501,7 +501,11 @@ IndentedTemplateBody[@name=TemplateBody] { indent SelfType? statements dedent }
 
 // The arrow closing a self type is the parser's, and a function type would
 // take it for its own, so the type named here stops short of one.
-SelfType { (name ~selfType | kw<"this"> ~selfType) selfAscription? !selfArrow Arrow }
+// Weighted above the lambda it is spelled exactly like. `self: T =>` at the head
+// of a template body and `result: CMResults =>` at the head of a block argument
+// are the same characters in the same place, and only where the body stands
+// says which. Lezer keeps both readings and this is what decides them.
+SelfType[@dynamicPrecedence=1] { (name ~selfType | kw<"this"> ~selfType) selfAscription? !selfArrow Arrow }
 
 selfAscription[@name=TypeAscription] { ":" infixType }
 
@@ -621,7 +625,7 @@ Lambda {
 // be told apart.
 lambdaHead {
   LambdaParameters |
-  Definition |
+  Definition LambdaAscription? |
   Wildcard ~bind |
   kw<"implicit"> Definition LambdaAscription?
 }

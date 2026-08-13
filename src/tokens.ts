@@ -660,6 +660,16 @@ function closesOnArgument(input: InputStream) {
 // about a workaround, and `/**/` is an empty comment rather than the start of
 // an unterminated doc one.
 export const comments = new ExternalTokenizer((input: InputStream) => {
+  // The line a script is launched by. Only the first line of a file can hold
+  // one, and every Ammonite script in the corpus opens with `#!/usr/bin/env
+  // amm`. Scala's own compiler skips it the same way.
+  if (input.pos == 0 && input.next == Ch.Hash && input.peek(1) == Ch.Bang) {
+    let length = 2
+    while (input.peek(length) != Ch.Newline && input.peek(length) != Ch.EOF) length++
+    input.advance(length)
+    return input.acceptToken(LineComment)
+  }
+
   if (input.next != Ch.Slash) return
 
   if (input.peek(1) == Ch.Slash) {
@@ -848,6 +858,13 @@ function startsOperand(ch: number) {
 export const postfixNames = new ExternalTokenizer((input: InputStream, stack: Stack) => {
   if (input.next < Ch.LowerA || input.next > Ch.LowerZ) return
 
+  // A word at the head of its line is the statement under the one above it,
+  // whatever stands after it. Refusing one here is what keeps the reading
+  // unambiguous: `val x = foo` and then `bar` on the next line is two
+  // statements, and offering a postfix call there would leave both readings
+  // alive to the end of the file.
+  if (startsItsLine(input)) return
+
   let length = 0
   while (isIdentifierChar(input.peek(length))) length++
   if (!closesTheOperand(input, length)) return
@@ -859,19 +876,32 @@ export const postfixNames = new ExternalTokenizer((input: InputStream, stack: St
   input.acceptToken(PostfixName)
 })
 
-/// Whether nothing more can stand after the word at the cursor. A closing
-/// bracket, a comma and a semicolon are the three, and the line has to reach one
-/// of them: a word at the end of its line is as likely to open the statement
-/// under it as to close the one above.
+/// Whether nothing more can stand after the word at the cursor: a bracket that
+/// shuts, a comma, a semicolon, or the end of the line the operand is on.
+/// `val timeout: FiniteDuration = 5 second` is the last of those, and it is how
+/// a good half of these are written.
 function closesTheOperand(input: InputStream, at: number) {
   for (let pos = at; ; pos++) {
     const ch = input.peek(pos)
     if (ch == Ch.Space || ch == Ch.Tab) continue
+    if (ch == Ch.Slash && startsComment(input, pos)) return true
     return (
       ch == Ch.ParenR || ch == Ch.BracketR || ch == Ch.BraceR ||
-      ch == Ch.Comma || ch == Ch.Semicolon
+      ch == Ch.Comma || ch == Ch.Semicolon ||
+      ch == Ch.Newline || ch == Ch.Return || ch == Ch.EOF
     )
   }
+}
+
+/// Whether nothing but blank space stands between the cursor and the line break
+/// above it.
+function startsItsLine(input: InputStream) {
+  for (let offset = -1; offset > -maxIndentation; offset--) {
+    const ch = input.peek(offset)
+    if (ch == Ch.EOF || ch == Ch.Newline || ch == Ch.Return) return true
+    if (ch != Ch.Space && ch != Ch.Tab) return false
+  }
+  return false
 }
 
 function wordOf(input: InputStream, length: number) {
