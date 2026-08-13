@@ -613,12 +613,25 @@ Lambda {
   lambdaHead !arrow (Arrow | ContextArrow) body
 }
 
+// A single parameter needs no brackets, and where it is marked `implicit` it
+// may carry its type as well: `Action.async { implicit request: RequestHeader
+// => ... }` is how every controller in a Play application is written. The
+// ascription is left off the form without the word, since `{ self: T => ... }`
+// with the brackets left off is a template body's self type and the two cannot
+// be told apart.
 lambdaHead {
   LambdaParameters |
   Definition |
   Wildcard ~bind |
-  kw<"implicit"> Definition
+  kw<"implicit"> Definition LambdaAscription?
 }
+
+// The type carries no arrow of its own. An ordinary ascription reads
+// `implicit r: RequestHeader => Ok(...)` as a parameter typed by the function
+// from `RequestHeader` to the body, which leaves the lambda with no arrow and
+// the block with no end. Scala asks for brackets around a parameter that really
+// is a function, and every controller in the corpus writes it without them.
+LambdaAscription[@name=TypeAscription] { ":" infixType }
 
 LambdaParameters {
   "(" (kw<"implicit"> | ckw<"using">)? commaSep<LambdaParameter>? ")" ~unit

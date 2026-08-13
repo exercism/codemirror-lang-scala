@@ -900,7 +900,7 @@ const reservedWords = new Set([
 //
 // A word standing immediately in front of a quote is not a name at all but the
 // interpolator of the string behind it, which is how `s"$x"` is written.
-export const names = new ExternalTokenizer((input: InputStream) => {
+export const names = new ExternalTokenizer((input: InputStream, stack: Stack) => {
   if (input.next == Ch.Backtick) {
     let length = 1
     while (
@@ -915,7 +915,7 @@ export const names = new ExternalTokenizer((input: InputStream) => {
     return input.acceptToken(BacktickName)
   }
 
-  if (!isIdentifierStart(input.next) && !namesItself(input)) return
+  if (!isIdentifierStart(input.next) && !namesItself(input, stack)) return
   const upper = input.next >= Ch.UpperA && input.next <= Ch.UpperZ
 
   let length = 0
@@ -967,12 +967,13 @@ export const names = new ExternalTokenizer((input: InputStream) => {
 /// A splice is `${` or `$name`, and both are read before this by `quotes`. So
 /// the question here is only whether anything follows the character that a
 /// splice could have taken, and where nothing does, the `$` is the whole name.
-function namesItself(input: InputStream) {
-  return (
-    input.next == Ch.Dollar &&
-    input.peek(1) != Ch.BraceL &&
-    !isIdentifierStart(input.peek(1))
-  )
+function namesItself(input: InputStream, stack: Stack) {
+  if (input.next != Ch.Dollar || input.peek(1) == Ch.BraceL) return false
+  if (!isIdentifierStart(input.peek(1))) return true
+  // `$ivy` and `$file` are Ammonite's, and a script importing one is not a
+  // place a macro's hole could stand. The parser is asked, so `$x` inside a
+  // quote is still the hole it is everywhere in dotty.
+  return !stack.canShift(Splice)
 }
 
 // The words Scala 3 added without reserving them. Every one of them is also
@@ -1075,13 +1076,21 @@ function skipBlanks(input: InputStream, at: number) {
 // Scala 2 wrote and Scala 3 dropped, and `'{` and `'[` open the held code of a
 // macro. They are told apart by reading forward, which is cheap here because
 // the answer is never more than a few characters away.
-export const quotes = new ExternalTokenizer((input: InputStream) => {
+export const quotes = new ExternalTokenizer((input: InputStream, stack: Stack) => {
   // A hole in quoted code is written `${ ... }` around an expression, and `$x`
   // where the expression is one name. The second spelling is most of the holes
   // in dotty's macros.
+  //
+  // A hole stands where an expression stands and nowhere else, so where the
+  // parser has no room for one the `$` opens a name instead. That is Ammonite's
+  // `import $ivy.`, `import $file.` and `import $repo.`, which are ordinary
+  // names to the compiler and are what a script written to be run rather than
+  // compiled begins with.
   if (input.next == Ch.Dollar && (input.peek(1) == Ch.BraceL || isIdentifierStart(input.peek(1)))) {
-    input.advance()
-    return input.acceptToken(Splice)
+    if (input.peek(1) == Ch.BraceL || stack.canShift(Splice)) {
+      input.advance()
+      return input.acceptToken(Splice)
+    }
   }
 
   if (input.next != Ch.Apostrophe) return
