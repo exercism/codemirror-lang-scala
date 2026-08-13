@@ -322,8 +322,22 @@ typeBounds { ((SubType | SuperType | ViewBound) type)+ }
 
 contextBounds { (":" type)+ }
 
+// The opening bracket is a token of its own so that the layout tokenizer can
+// ask whether a parameter clause could stand where it is looking. A clause is
+// written under the line that names what it belongs to often enough to matter,
+//
+//     def get(c: String)
+//       (implicit km: KafkaManager): Future[Result] = ...
+//
+//     abstract class Metric
+//     (
+//       val name: String
+//     ) extends EvalMetric
+//
+// and a line opening on a bracket is otherwise a statement of its own, which is
+// what `(1 to 10).foreach(f)` under a finished line has to stay.
 ClassParameters {
-  "(" ((kw<"implicit"> | ckw<"using">) ~mods)? commaSep<ClassParameter>? ")"
+  ParamOpen ((kw<"implicit"> | ckw<"using">) ~mods)? commaSep<ClassParameter>? ")"
 }
 
 ClassParameter {
@@ -632,9 +646,21 @@ ColonArgument { infixExpression !matchExpr colonArgument body }
 
 Ascription { infixExpression !ascribe ":" (paramType | Annotation+) }
 
+// The postfix call is Scala 2's, `Timeout(10 seconds)`, and it is a token
+// decision rather than a rule: `tokens.ts` hands over a name of its own where a
+// word closes the operand it stands after, and nowhere else. Written as a rule
+// it would give `1 to 10` a second reading and cost every infix call in the
+// corpus, which is why the form was left out until now.
 infixExpression {
+  infixOperand |
+  PostfixExpression
+}
+
+infixOperand {
   prefixExpression (!infix infixOperator prefixExpression)*
 }
+
+PostfixExpression { infixOperand PostfixName }
 
 // A word is an operator too: `1 to 10`, `xs mkString ", "`. Scala calls it an
 // infix method, and a reader wants it coloured like the symbols beside it
@@ -872,6 +898,14 @@ ckw<word> { @extend[@name={word}]<identifier, word> }
   Operator,
   OperatorName,
   Splat
+}
+
+@external tokens postfixNames from "./tokens" {
+  PostfixName
+}
+
+@external tokens parameterOpens from "./tokens" {
+  ParamOpen[@name="("]
 }
 
 @external tokens names from "./tokens" {

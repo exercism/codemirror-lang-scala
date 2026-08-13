@@ -19,6 +19,8 @@ import {
   Splat,
   identifier,
   capitalIdentifier,
+  ParamOpen,
+  PostfixName,
   BacktickName,
   InterpolatorName,
   CaseKeyword,
@@ -115,7 +117,7 @@ function isIdentifierChar(ch: number) {
     (ch >= Ch.Digit0 && ch <= Ch.Digit9) ||
     ch == Ch.Underscore ||
     ch == Ch.Dollar ||
-    ch >= Ch.NonAscii
+    (ch >= Ch.NonAscii && !isSymbolChar(ch))
   )
 }
 
@@ -124,8 +126,18 @@ function isIdentifierStart(ch: number) {
     (ch >= Ch.LowerA && ch <= Ch.LowerZ) ||
     (ch >= Ch.UpperA && ch <= Ch.UpperZ) ||
     ch == Ch.Underscore ||
-    ch >= Ch.NonAscii
+    (ch >= Ch.NonAscii && !isSymbolChar(ch))
   )
+}
+
+// The mathematical and symbol blocks, which Scala spends on operators and never
+// on names. Left in with the rest of the characters above ASCII, `⇒` is a name
+// one character long, and it wins over the arrow it is: `case A ⇒ 1` reads as a
+// pattern, an infix call and then a number with nothing joining them. Scala 2
+// writes that arrow, and BIDMach and the libraries of its age write nothing
+// else.
+function isSymbolChar(ch: number) {
+  return ch >= 0x2190 && ch <= 0x22ff
 }
 
 function isDigit(ch: number) {
@@ -315,9 +327,22 @@ function opensBlock(input: InputStream) {
   return false
 }
 
+/// The bracket that opens a parameter clause, which is the same character an
+/// argument list and a tuple open with. Only the parser can tell them apart, so
+/// it is asked, and the answer is what lets a clause stand on a line of its own.
+export const parameterOpens = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (input.next != Ch.ParenL || !stack.canShift(ParamOpen)) return
+  input.advance()
+  input.acceptToken(ParamOpen)
+})
+
 /// Whether what stands at the cursor carries the line above it on.
-function continuesLine(input: InputStream) {
+function continuesLine(input: InputStream, stack: Stack) {
   const next = input.next
+  // A parameter clause under the line that names what it belongs to. Nothing
+  // else opening on a bracket carries a line on, which is why this asks the
+  // parser rather than the characters.
+  if (next == Ch.ParenL) return stack.canShift(ParamOpen)
   switch (next) {
     case Ch.Dot:
     case Ch.Comma:
@@ -389,7 +414,7 @@ export const layout = new ExternalTokenizer(
       firstOnLine &&
       column > region.column &&
       stack.canShift(indent) &&
-      !continuesLine(input)
+      !continuesLine(input, stack)
     ) {
       return input.acceptToken(indent)
     }
@@ -445,7 +470,7 @@ export const layout = new ExternalTokenizer(
 
     if (!context.newline) return
     if (!stack.canShift(insertSemi)) return
-    if (continuesLine(input)) return
+    if (continuesLine(input, stack)) return
     if (opensBlock(input)) return
     input.acceptToken(insertSemi)
   },
@@ -695,7 +720,14 @@ const reservedOperators = new Set([
 // The bracket may stand on the next line, which is how an argument list broken
 // over several lines ends, so the line break is skipped along with the spaces.
 function splatsList(input: InputStream) {
-  const before = input.peek(-1)
+  let before = -1
+  for (let offset = -1; ; offset--) {
+    const ch = input.peek(offset)
+    if (ch != Ch.Space && ch != Ch.Tab) {
+      before = ch
+      break
+    }
+  }
   if (!isIdentifierChar(before) && before != Ch.BracketR && before != Ch.ParenR) return false
   for (let offset = 1; ; offset++) {
     const ch = input.peek(offset)
@@ -795,6 +827,69 @@ function startsOperand(ch: number) {
     ch == Ch.Apostrophe || ch == Ch.Backtick || ch == Ch.Underscore ||
     ch == Ch.Dollar
 }
+
+/// Scala 2's postfix call. `Timeout(10 seconds)` is `10.seconds`, and a word
+/// standing after a value with nothing behind it to operate on is a method
+/// taking no arguments. 2.13 put the form behind an import and Scala 3 removed
+/// it, and a decade of published Scala is written in it: `10 seconds`,
+/// `250 millis`, `x.get bits`, `getLong("delay") minutes`.
+///
+/// The grammar cannot have this and the infix call both. `1 to 10` parses twice
+/// over as a range and as a postfix call with a stray `10` under it, and nothing
+/// later in the file says which was meant, so the rule was left out and every
+/// postfix call in the corpus failed with it.
+///
+/// Two questions settle it here, and neither is one the parser can ask alone.
+/// The word has to close its operand, standing in front of a bracket that shuts,
+/// a comma or a semicolon, since an infix call would need an operand there and a
+/// postfix one can take nothing more. And the parser has to have a whole
+/// expression already, which is what keeps the `b` of `f(a, b)` an ordinary name
+/// where the `seconds` of `f(10 seconds)` is not.
+export const postfixNames = new ExternalTokenizer((input: InputStream, stack: Stack) => {
+  if (input.next < Ch.LowerA || input.next > Ch.LowerZ) return
+
+  let length = 0
+  while (isIdentifierChar(input.peek(length))) length++
+  if (!closesTheOperand(input, length)) return
+  if (reservedWords.has(wordOf(input, length))) return
+  if (softKeyword(input, length)) return
+  if (!stack.canShift(PostfixName)) return
+
+  input.advance(length)
+  input.acceptToken(PostfixName)
+})
+
+/// Whether nothing more can stand after the word at the cursor. A closing
+/// bracket, a comma and a semicolon are the three, and the line has to reach one
+/// of them: a word at the end of its line is as likely to open the statement
+/// under it as to close the one above.
+function closesTheOperand(input: InputStream, at: number) {
+  for (let pos = at; ; pos++) {
+    const ch = input.peek(pos)
+    if (ch == Ch.Space || ch == Ch.Tab) continue
+    return (
+      ch == Ch.ParenR || ch == Ch.BracketR || ch == Ch.BraceR ||
+      ch == Ch.Comma || ch == Ch.Semicolon
+    )
+  }
+}
+
+function wordOf(input: InputStream, length: number) {
+  let word = ""
+  for (let at = 0; at < length; at++) word += String.fromCharCode(input.peek(at))
+  return word
+}
+
+/// The words Scala reserves, which a method may not be named with and so cannot
+/// be one standing here.
+const reservedWords = new Set([
+  "abstract", "case", "catch", "class", "def", "do", "else", "enum", "export",
+  "extends", "false", "final", "finally", "for", "forSome", "given", "if",
+  "implicit", "import", "lazy", "macro", "match", "new", "null", "object",
+  "override", "package", "private", "protected", "return", "sealed", "super",
+  "then", "this", "throw", "trait", "true", "try", "type", "val", "var",
+  "while", "with", "yield"
+])
 
 // ── Names ─────────────────────────────────────────────────────────────────────
 
