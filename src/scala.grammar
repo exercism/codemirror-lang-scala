@@ -400,6 +400,8 @@ infixTypeName { InfixTypeName }
 
 InfixTypeName { capitalIdentifier ~name }
 
+operatorTypeName[@name=TypeName] { Operator | OperatorName }
+
 annotatedType { simpleTypeExpr CaptureSet? (!infix Annotation)* }
 
 // Capture checking, which dotty's own library is written in. `IterableOnce[A]^`
@@ -428,9 +430,16 @@ typeSuffix {
 
 simpleType { namedSimpleType | RefinementType }
 
+// A type may be named out of the characters an operator is made of, and then
+// applied in front of its arguments like any other. scalaz writes its
+// disjunction `E \/ A` between them and `\/[E, A]` ahead of them, and the
+// second is what a return type in that library is. The infix spelling was read
+// already, since the rule above puts an operator between two types; this is the
+// same name standing first.
 namedSimpleType {
   TypeName |
   Identifier |
+  operatorTypeName |
   QuestionMark |
   BacktickName ~name |
   Wildcard |

@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.4.0 (2026-08-13)
+
+The release that takes the grammar over the bar this project holds every grammar
+of ours to. Over 64078 files of the same libraries, now grown, 90.81% parsed
+with no error node before this release and 95.27% do. Error nodes fall from
+51069 to 24284.
+
+Scala 2's postfix call was the largest of them and had been left out on purpose,
+because the rule gives `1 to 10` a second reading and nothing later in a file
+says which was meant. It is a token decision instead. A word is postfix where it
+closes the operand it stands after, in front of a bracket that shuts, a comma, a
+semicolon or the end of its own line, since an infix call needs an operand there
+and a postfix one can take nothing more. A word at the head of its line is
+refused, which is what keeps the ambiguity out. So `Timeout(10 seconds)`,
+`getLong("delay") minutes` and `val timeout: FiniteDuration = 5 second` all read
+where every infix call is untouched.
+
+`⇒` was a name one character long, because every character above ASCII was one.
+It beat the arrow it is, so `case A ⇒ 1` read as a pattern, an infix call and a
+number with nothing joining them. The symbol blocks belong to operators here and
+to nothing else.
+
+A parameter clause may stand on a line of its own, under what it belongs to:
+
+    def get(c: String)
+      (implicit km: KafkaManager): Future[Result] = ...
+
+    abstract class Metric
+    (
+      val name: String
+    ) extends EvalMetric
+
+The bracket is a token of its own now, so the layout tokenizer can ask whether a
+clause could open where it is looking rather than guess from the character. A
+line beginning on a bracket anywhere else is still the statement it was.
+
+A single lambda parameter may carry its type without brackets,
+`tryWith(req) { result: CMResults => ... }`, which is spelled exactly like a
+template body's self type, and only where the body stands says which. The self
+type is weighted above it. The same form with `implicit` in front takes a type
+carrying no arrow of its own, or `implicit request: RequestHeader =>` reads as a
+parameter typed by the function from the header to the body and the block never
+ends. That is how every controller in a Play application is written.
+
+The rest are smaller. A script's first line, `#!/usr/bin/env amm`, which every
+Ammonite script opens with. A macro's hole stands where an expression stands, so
+where the parser has no room for one the `$` opens a name, which is
+`import $ivy.` and `import $file.`. The star that ends a parameter list may
+carry a space in front of it. And a type may be named out of operator characters
+and applied in front of its arguments, `\/[E, A]`, which scalaz writes
+throughout.
+
+What is left is Scala 2's XML literals, which scalatest, Play and the DBpedia
+extraction framework write pages of, and two directories of code that is not
+meant to parse: Ammonite's test resources, which exist to produce compiler
+errors, and REPL transcripts with the prompts still in them.
+
 ## 0.3.0 (2026-08-16)
 
 Over 44185 files of cats, fs2, http4s, pekko, Play, scalatest, scalaz, Spark,
