@@ -8,7 +8,7 @@ import {
   foldInside
 } from "@codemirror/language"
 import {styleTags, tags as t} from "@lezer/highlight"
-import {completeFromList, CompletionSource} from "@codemirror/autocomplete"
+import {scalaCompletion, localCompletionSource, snippets} from "./complete"
 
 const braced = "Block TemplateBody RefinementType ImportSelectors Interpolation"
 
@@ -139,59 +139,13 @@ export const scalaLanguage = LRLanguage.define({
   }
 })
 
-const keywords = (
-  "abstract case catch class def do else enum export extends extension false " +
-  "final finally for forSome given if implicit import lazy match new null " +
-  "object override package private protected return sealed super this throw " +
-  "trait true try type val var while with yield " +
-  "derives end infix inline opaque open then transparent using"
-)
-  .split(" ")
-  .map(label => ({label, type: "keyword"}))
-
-// The corner of the standard library somebody reaches for without looking it
-// up, which is the half worth proposing.
-const types = [
-  "Any", "AnyRef", "AnyVal", "Nothing", "Null", "Unit", "Boolean", "Byte",
-  "Short", "Int", "Long", "Float", "Double", "Char", "String", "Symbol",
-  "BigInt", "BigDecimal", "Array", "List", "Vector", "Seq", "IndexedSeq",
-  "Set", "Map", "Iterable", "Iterator", "LazyList", "Stream", "Range",
-  "Option", "Some", "None", "Either", "Left", "Right", "Try", "Success",
-  "Failure", "Future", "Promise", "Tuple2", "Ordering", "Ordered", "Numeric",
-  "Throwable", "Exception", "RuntimeException", "IllegalArgumentException",
-  "StringBuilder", "PartialFunction", "Function1", "Enumeration", "Product",
-  "Serializable", "ClassTag", "Regex", "Duration", "Using"
-].map(label => ({label, type: "type"}))
-
-const functions = [
-  "println", "print", "printf", "readLine", "readInt", "require", "assert",
-  "assume", "implicitly", "summon", "identity", "map", "flatMap", "filter",
-  "filterNot", "collect", "foreach", "fold", "foldLeft", "foldRight", "reduce",
-  "reduceLeft", "scanLeft", "head", "headOption", "tail", "last", "lastOption",
-  "init", "take", "takeWhile", "drop", "dropWhile", "slice", "splitAt", "span",
-  "partition", "groupBy", "grouped", "sliding", "zip", "zipWithIndex", "unzip",
-  "reverse", "sorted", "sortBy", "sortWith", "distinct", "flatten", "mkString",
-  "isEmpty", "nonEmpty", "size", "length", "contains", "exists", "forall",
-  "find", "indexOf", "count", "sum", "product", "min", "max", "minBy", "maxBy",
-  "toList", "toSeq", "toSet", "toMap", "toArray", "toVector", "toString",
-  "toInt", "toLong", "toDouble", "getOrElse", "orElse", "fold", "getOrElseUpdate",
-  "apply", "unapply", "copy", "andThen", "compose", "curried", "tupled", "lift"
-].map(label => ({label, type: "function"}))
-
-/// Autocompletion for Scala's keywords and the parts of the standard library
-/// that are reached for often enough to be worth proposing.
-export const scalaCompletion: CompletionSource = completeFromList([
-  ...keywords,
-  ...types,
-  ...functions
-])
-
-/// Scala language support, with completion for keywords and the standard
-/// library.
+/// Scala language support, with completion for keywords, snippets, the
+/// standard library and the names declared in the file.
 export function scala() {
   return new LanguageSupport(scalaLanguage, [
-    scalaLanguage.data.of({autocomplete: scalaCompletion})
+    scalaLanguage.data.of({autocomplete: scalaCompletion}),
+    scalaLanguage.data.of({autocomplete: localCompletionSource})
   ])
 }
 
-export {parser}
+export {parser, scalaCompletion, localCompletionSource, snippets}
