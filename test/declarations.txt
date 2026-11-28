@@ -117,3 +117,17 @@ trait E extends T {
 CompilationUnit(TraitDefinition(trait,Definition,Extends(extends),TypeName,
   TemplateBody("{",SelfType(Identifier,TypeAscription(":",TypeName,with,TypeName),
       Arrow),Semi,DefDefinition(def,DefName,Eq,Literal(IntegerLiteral)),"}")))
+
+# An object named with symbols
+
+object ~ {
+  def unapply[T](that: T): Option[(T, T)] = Some(that -> that)
+}
+
+==>
+
+CompilationUnit(ObjectDefinition(object,Definition(Operator),TemplateBody("{",
+  DefDefinition(def,DefName,TypeParameters("[",Definition,"]"),
+    ClassParameters("(",ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
+    TypeAscription(":",TypeName,TypeArguments("[",TupleType("(",TypeName,",",TypeName,")"),"]")),
+    Eq,TypeName,ArgumentList("(",Identifier,Operator,Identifier,")")),"}")))

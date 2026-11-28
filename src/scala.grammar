@@ -161,8 +161,12 @@ constructorModifiers { (!constrMods ConstructorAnnotation)* (!constrMods AccessM
 ConstructorAnnotation[@name=Annotation] { At annotationType (!call ArgumentList)? }
 
 ObjectDefinition {
-  modifiers CaseModifier? kw<"object"> Definition templateRest
+  modifiers CaseModifier? kw<"object"> (Definition | OperatorDefinition) templateRest
 }
+
+// An object may be named out of operator characters, so that it can stand as
+// an extractor between two patterns: `object ~ { def unapply ... }`.
+OperatorDefinition[@name=Definition] { Operator | OperatorName }
 
 TraitDefinition {
   modifiers kw<"trait"> Definition TypeParameters? (!call ClassParameters)* templateRest

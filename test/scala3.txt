@@ -138,3 +138,29 @@ CompilationUnit(GivenDefinition(given,TypeName,TypeArguments("[",TypeName,"]"),
   with,TemplateBody(DefDefinition(def,DefName,ClassParameters("(",
       ClassParameter(Definition,TypeAscription(":",TypeName)),")"),
     Eq,Literal(IntegerLiteral)))))
+
+# A lambda passed after a colon
+
+words.filter: word =>
+  val lower = word.toLowerCase
+  lower != word
+
+pairs.map: (a, b) =>
+  a + b
+
+==>
+
+CompilationUnit(ColonArgument(Identifier,".",Identifier,Lambda(Definition,Arrow,
+    IndentedBlock(ValDefinition(val,Definition,Eq,Identifier,".",Identifier),Semi,Identifier,Operator,Identifier))),
+  ColonArgument(Identifier,".",Identifier,Lambda(LambdaParameters("(",LambdaParameter(Definition),",",LambdaParameter(Definition),")"),
+    Arrow,IndentedBlock(Identifier,Operator,Identifier))))
+
+# A self type ending its line is not a lambda
+
+trait Service:
+  self: Logger =>
+  def run = 1
+
+==>
+
+CompilationUnit(TraitDefinition(trait,Definition,TemplateBody(":",SelfType(Identifier,TypeAscription(":",TypeName),Arrow),Semi,DefDefinition(def,DefName,Eq,Literal(IntegerLiteral)))))

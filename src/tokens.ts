@@ -637,19 +637,49 @@ export const colonArguments = new ExternalTokenizer((input: InputStream, stack: 
   input.acceptToken(colonArgument)
 })
 
-/// Whether the line ends after the colon at the cursor.
+/// Whether the line ends after the colon at the cursor, or after the head of a
+/// lambda written behind it. Scala 3.3 lets an argument open either way:
+///
+///     xs.foreach:
+///       println(_)
+///
+///     xs.map: x =>
+///       x * 2
 function closesOnArgument(input: InputStream) {
+  // Where the last two characters on the line stand, leaving out spaces and
+  // comments, to tell whether it ends on `=>`.
+  let last = -1, beforeLast = -1
   for (let pos = 1; pos < maxCondition; pos++) {
     const ch = input.peek(pos)
-    if (ch == Ch.EOF || ch == Ch.Newline || ch == Ch.Return) return true
+    if (ch == Ch.EOF || ch == Ch.Newline || ch == Ch.Return) {
+      if (last == -1) return true
+      return input.peek(beforeLast) == Ch.Eq && input.peek(last) == Ch.Gt &&
+        last == beforeLast + 1 && !isOperatorChar(input.peek(beforeLast - 1)) &&
+        startsLambdaHead(input)
+    }
     if (ch == Ch.Slash && startsComment(input, pos)) {
-      if (input.peek(pos + 1) == Ch.Slash) return true
       pos = endOfComment(input, pos) - 1
       continue
     }
-    if (!isSpace(ch)) return false
+    if (isSpace(ch)) continue
+    beforeLast = last
+    last = pos
   }
   return false
+}
+
+/// Whether a lambda's parameters follow the colon at the cursor: one lowercase
+/// name or `_` standing alone before the arrow, or a bracketed list. A self
+/// type, `self: Logger =>`, is the same shape with a type in that place.
+function startsLambdaHead(input: InputStream) {
+  let pos = 1
+  while (isSpace(input.peek(pos))) pos++
+  const first = input.peek(pos)
+  if (first == Ch.ParenL) return true
+  if (!(first >= Ch.LowerA && first <= Ch.LowerZ) && first != Ch.Underscore) return false
+  while (isIdentifierChar(input.peek(pos))) pos++
+  while (isSpace(input.peek(pos))) pos++
+  return input.peek(pos) == Ch.Eq && input.peek(pos + 1) == Ch.Gt
 }
 
 // ── Comments ──────────────────────────────────────────────────────────────────
