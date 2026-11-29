@@ -42,6 +42,12 @@ platform, where it colours the editor people solve puzzles in.
 This code is released under an
 [MIT license](https://codeberg.org/reeven/codemirror-lang-scala/src/branch/master/LICENSE).
 
+## Install
+
+```bash
+npm install @exercism/codemirror-lang-scala
+```
+
 ## Usage
 
 ```javascript
@@ -167,12 +173,10 @@ single reduction of the case makes it parse. That is `@lezer/lr` pruning a
 stack rather than a production nobody wrote; the same file fails the same way
 with two of its patterns removed and passes with three.
 
-## Measuring it yourself
+## Building and testing
 
 ```bash
-npm run corpus -- path/to/scala/files
+npm install   # installs the dependencies and builds dist/
+npm run build # regenerates the parser and rebuilds dist/
+npm test      # builds, then runs the tests
 ```
-
-No corpus ships with the package, because none of that code is ours to
-redistribute. Point it at your own; it counts files with no error node and
-groups them by directory, so a project that drags the total down names itself.

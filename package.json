@@ -1,6 +1,6 @@
 {
   "name": "@exercism/codemirror-lang-scala",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "Scala language support for the CodeMirror code editor",
   "keywords": [
     "codemirror",
@@ -22,33 +22,36 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "src"
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "rm -rf dist && lezer-generator src/scala.grammar -o src/parser.js && cm-buildhelper src/scala.ts",
     "build-debug": "lezer-generator src/scala.grammar --names -o src/parser.js && cm-buildhelper src/scala.ts",
     "prepare": "npm run build",
-    "test": "npm run build && node --test \"test/*.test.ts\"",
-    "measure": "npm run build && node ../lezer-survey/src/cli.ts measure --group top",
-    "fuzz": "npm run build && node ../lezer-survey/src/cli.ts fuzz",
-    "gaps": "npm run build && node ../lezer-survey/src/cli.ts gaps --group top"
+    "test": "npm run build && node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.0.0",
     "@codemirror/language": "^6.0.0",
+    "@codemirror/state": "^6.7.1",
     "@lezer/common": "^1.0.0",
     "@lezer/highlight": "^1.0.0",
     "@lezer/lr": "^1.0.0"
   },
   "devDependencies": {
     "@codemirror/buildhelper": "^1.0.2",
-    "@codemirror/state": "^6.7.1",
     "@lezer/generator": "^1.7.0",
     "typescript": "^5.6.0"
   },
-  "homepage": "https://codincod.com/",
+  "homepage": "https://github.com/exercism/codemirror-lang-scala",
   "repository": {
     "type": "git",
-    "url": "https://codeberg.org/reeven/codemirror-lang-scala"
+    "url": "https://github.com/exercism/codemirror-lang-scala"
+  },
+  "bugs": {
+    "url": "https://github.com/exercism/codemirror-lang-scala/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
