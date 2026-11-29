@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0
+
+This is Exercism's first release of the package, published as
+`@exercism/codemirror-lang-scala`. It adds completion of the names in scope,
+snippets and common methods after a dot, and parses objects named with symbols
+and a lambda passed after a colon.
+
 ## 0.4.0 (2026-08-13)
 
 The release that takes the grammar over the bar this project holds every grammar
