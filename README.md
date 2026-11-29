@@ -2,8 +2,8 @@
 
 This is Exercism's fork of
 [@codincod/codemirror-lang-scala](https://codeberg.org/reeven/codemirror-lang-scala),
-written by CodinCod. Exercism uses it for the Scala editor on exercism.org.
-Our changes live on the `exercism` branch, and `master` follows upstream.
+which CodinCod wrote. Exercism uses it for the Scala editor on exercism.org.
+Our changes live on the `main` branch. Upstream's own branch is `master`.
 
 The fork adds:
 
@@ -11,11 +11,11 @@ The fork adds:
   parameters, types, pattern bindings and imports wherever they are in scope.
 * Snippets for `def`, `val`, `if`, `match`, `for`, `while`, `try`, `class`,
   `case class`, `object`, `trait` and `enum`.
-* Common collection and string methods after a dot, in place of keywords.
-* No completion inside strings and comments. The code inside `${...}` still
+* Common collection and string methods after a dot, instead of keywords.
+* Completion stays off inside strings and comments. Code inside `${...}` still
   gets it.
-* Objects named with symbols, such as `object ~`.
-* A lambda passed after a colon, with its body on the lines below, as in
+* Parsing of objects named with symbols, such as `object ~`.
+* Parsing of a lambda passed after a colon, with its body on the lines below, as in
   `xs.map: x =>`. Scala 3.3 added this form.
 
 Upstream's own README follows.
