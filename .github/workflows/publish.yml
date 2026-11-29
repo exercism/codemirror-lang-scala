@@ -4,25 +4,10 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-      - name: Check the tag matches the package version
-        run: |
-          version="v$(node -p 'require("./package.json").version')"
-          if [ "$GITHUB_REF_NAME" != "$version" ]; then
-            echo "The tag $GITHUB_REF_NAME does not match the package version $version."
-            exit 1
-          fi
-      # npm ci runs the prepare script, which builds the package.
-      - run: npm ci
-      - run: npm test
-      - run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    uses: exercism/github-actions/.github/workflows/npm-publish.yml@24eaffc2219bda03ef96c9953daa56975a1cc353

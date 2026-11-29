@@ -1,3 +1,7 @@
+## 1.0.1
+
+The README is restructured. This release is the first published from GitHub Actions, with npm provenance.
+
 # Changelog
 
 ## 1.0.0
