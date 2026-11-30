@@ -1,3 +1,9 @@
+## 1.0.2
+
+Keywords and built-ins are completed after another word and a space, as in `return fal`.
+
+The word being typed is no longer offered as a name it declares itself.
+
 ## 1.0.1
 
 The README is restructured. This release is the first published from GitHub Actions, with npm provenance.

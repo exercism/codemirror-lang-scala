@@ -10,6 +10,8 @@ import {
 } from "@codemirror/autocomplete"
 import {SyntaxNode, NodeWeakMap} from "@lezer/common"
 import type {Text} from "@codemirror/state"
+import {completeWords} from "./complete-words"
+import {onlyAtCursor} from "./typed-word"
 
 /// Snippets for the constructs written most often. They use braces, which
 /// Scala 2 and Scala 3 both accept.
@@ -252,7 +254,7 @@ export const localCompletionSource: CompletionSource = (context: CompletionConte
   for (let pos: SyntaxNode | null = inner; pos; pos = pos.parent) {
     if (!scopeNodes.has(pos.name)) continue
     for (const option of getScope(context.state.doc, pos)) {
-      if (seen.has(option.label)) continue
+      if (seen.has(option.label) || onlyAtCursor(context, option.label)) continue
       seen.add(option.label)
       options.push(option)
     }
@@ -260,7 +262,7 @@ export const localCompletionSource: CompletionSource = (context: CompletionConte
   return {options, from: word.from, validFor: identifier}
 }
 
-const globalCompletion = completeFromList([...snippets, ...keywords, ...types, ...globals])
+const globalCompletion = completeWords([...snippets, ...keywords, ...types, ...globals])
 const methodCompletion = completeFromList(methods)
 
 /// Completes keywords, snippets, and the standard library's common types and
